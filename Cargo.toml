@@ -2,7 +2,9 @@
 name = "bravo-ctl"
 version = "0.1.0"
 edition = "2021"
+authors = ["Furkan İzgi <76229401+furkan-izgi@users.noreply.github.com>"]
 description = "Lightweight native Rust + Slint fan and hardware controller for MSI Bravo 17 A4DDR (MS-17FK)"
+repository = "https://github.com/furkan-izgi/bravo-ctl"
 license = "MIT"
 
 [dependencies]

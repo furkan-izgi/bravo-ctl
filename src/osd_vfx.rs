@@ -19,156 +19,115 @@ use windows::Win32::Graphics::Gdi::{
 
 use crate::model::Scenario;
 
-pub const SCENARIO_OSD_W: u32 = 640;
-pub const SCENARIO_OSD_H: u32 = 124;
+// Ultra-minimalist discrete (ayrık) floating HUD geometry:
+// Zero outer wrapper boxes, pure transparent air gaps between tiles, flat matte surfaces.
+pub const SCENARIO_OSD_W: u32 = 606;
+pub const SCENARIO_OSD_H: u32 = 104;
 
-pub const BOOST_OSD_W: u32 = 336;
-pub const BOOST_OSD_H: u32 = 94;
+pub const BOOST_OSD_W: u32 = 308;
+pub const BOOST_OSD_H: u32 = 80;
 
-pub const INFO_OSD_W: u32 = 424;
-pub const INFO_OSD_H: u32 = 94;
+pub const INFO_OSD_W: u32 = 344;
+pub const INFO_OSD_H: u32 = 80;
 
-const OSD_MARGIN_X: f32 = 12.0;
-const PAIR_TILE_GAP: f32 = 12.0;
-const PAIR_TILE_H: f32 = 70.0;
-const PAIR_TILE_R: f32 = 18.0;
-const PAIR_TILE_CY: f32 = 47.0;
-const PAIR_ICON_TILE_W: f32 = 70.0;
-const PAIR_ICON_TILE_CX: f32 = OSD_MARGIN_X + PAIR_ICON_TILE_W * 0.5; // 47.0
-const PAIR_RIGHT_TILE_X: f32 = OSD_MARGIN_X + PAIR_ICON_TILE_W + PAIR_TILE_GAP; // 94.0
-const PAIR_TEXT_X: f32 = PAIR_RIGHT_TILE_X + 20.0; // 114.0
+const OUTER_MARGIN: f32 = 12.0;
 
-const BOOST_RIGHT_TILE_W: f32 = 230.0;
-const BOOST_RIGHT_TILE_CX: f32 = PAIR_RIGHT_TILE_X + BOOST_RIGHT_TILE_W * 0.5; // 209.0
-const BOOST_RIGHT_EDGE_X: f32 = PAIR_RIGHT_TILE_X + BOOST_RIGHT_TILE_W - 20.0; // 304.0
-const BOOST_STATUS_DOT_R: f32 = 3.2;
-const BOOST_STATUS_DOT_GAP: f32 = 8.5;
-
-const INFO_RIGHT_TILE_W: f32 = 318.0;
-const INFO_RIGHT_TILE_CX: f32 = PAIR_RIGHT_TILE_X + INFO_RIGHT_TILE_W * 0.5; // 253.0
-
-const TILE_START_X: f32 = OSD_MARGIN_X;
-const TILE_W: f32 = 112.0;
-const TILE_H: f32 = 98.0;
-const TILE_GAP: f32 = 14.0;
-const TILE_R: f32 = 20.0;
+// 5 discrete 102x80 scenario tiles separated by 18px pure-transparent air gaps:
+// 12 + 5*102 + 4*18 + 12 = 606, 12 + 80 + 12 = 104.
 const TILE_COUNT: usize = 5;
-const TILE_BASE_CY: f32 = 63.5;
-const TILE_ACTIVE_LIFT: f32 = 3.5;
+const SCENARIO_TILE_START_X: f32 = OUTER_MARGIN;
+const SCENARIO_TILE_W: f32 = 102.0;
+const SCENARIO_TILE_HW: f32 = 51.0;
+const SCENARIO_TILE_GAP: f32 = 18.0;
+const SCENARIO_TILE_CY: f32 = 52.0;
+const SCENARIO_TILE_HH: f32 = 40.0;
+const SCENARIO_TILE_R: f32 = 16.0;
 
-const SCENARIO_ICON_DY: f32 = -18.0;
-const SCENARIO_LABEL_DY: f32 = 12.5;
-const CITRON_DOT_DY: f32 = 32.5;
-const CITRON_DOT_R: f32 = 3.4;
-const ICON_SCALE: f32 = 1.35;
+// Symmetrical 18.5px top/bottom internal padding inside each 80px-tall tile.
+const SCENARIO_ICON_CY: f32 = 41.0;
+const SCENARIO_LABEL_CY: f32 = 69.0;
 
-const COLOR_ACTIVE_FG: Rgb = Rgb::new(248.0, 250.0, 252.0); // #F8FAFC
-const COLOR_INACTIVE_FG: Rgb = Rgb::new(210.0, 215.0, 226.0); // #D2D7E2
-const INACTIVE_FG_ALPHA: f32 = 0.96;
-const COLOR_CITRON: Rgb = Rgb::new(220.0, 235.0, 66.0); // #DCEB42
-const COLOR_BOOST_ON: Rgb = Rgb::new(255.0, 158.0, 150.0); // #FF9E96
-const COLOR_BOOST_DOT_ON: Rgb = Rgb::new(255.0, 140.0, 130.0); // #FF8C82
-const COLOR_BOOST_DOT_OFF: Rgb = Rgb::new(122.0, 130.0, 146.0); // #7A8292
-const COLOR_BOOST_RIM_ON: Rgb = Rgb::new(255.0, 206.0, 200.0);
-const COLOR_INFO_ICON_BASE: Rgb = Rgb::new(220.0, 225.0, 234.0); // #DCE1EA
-const BLACK: Rgb = Rgb::new(0.0, 0.0, 0.0);
+// Discrete 2-tile Cooler Boost & Info capsules (56x56 icon tile + 14px air gap + right label tile):
+// Boost: 12 + 56 + 14 + 214 + 12 = 308, 12 + 56 + 12 = 80.
+// Info:  12 + 56 + 14 + 250 + 12 = 344, 12 + 56 + 12 = 80.
+const COMPACT_CY: f32 = 40.0;
+const COMPACT_HH: f32 = 28.0;
+const COMPACT_R: f32 = 15.0;
+
+const ICON_TILE_CX: f32 = 40.0;
+const ICON_TILE_HW: f32 = 28.0;
+
+const BOOST_BODY_CX: f32 = 189.0;
+const BOOST_BODY_HW: f32 = 107.0;
+const BOOST_TEXT_LEFT_X: f32 = 100.0;
+const BOOST_TEXT_RIGHT_X: f32 = 278.0;
+
+const INFO_BODY_CX: f32 = 207.0;
+const INFO_BODY_HW: f32 = 125.0;
+const INFO_TEXT_LEFT_X: f32 = 100.0;
+const INFO_TEXT_RIGHT_X: f32 = 314.0;
+const INFO_TWO_LINE_TOP_CY: f32 = 31.5;
+const INFO_TWO_LINE_BOT_CY: f32 = 49.0;
+
+const ICON_SCALE: f32 = 1.25;
+
+// Editorial Minimalist Palette (Warm Pearl #F5F4F0 + Deep Matte Ink #131519)
 const WHITE: Rgb = Rgb::new(255.0, 255.0, 255.0);
+const COLOR_DARK_TILE: Rgb = Rgb::new(19.0, 21.0, 25.0); // #131519
+const COLOR_PEARL_TILE: Rgb = Rgb::new(245.0, 244.0, 240.0); // #F5F4F0
+const COLOR_PEARL_BORDER: Rgb = Rgb::new(28.0, 30.0, 36.0); // crisp subtle edge over light wallpapers
 
-const GLASS_DITHER_AMP: f32 = 0.4;
+const COLOR_DARK_INK: Rgb = Rgb::new(17.0, 18.0, 20.0); // #111214 (17.1:1 AAA over #F5F4F0)
+const COLOR_LIGHT_INK: Rgb = Rgb::new(245.0, 246.0, 248.0); // #F5F6F8
+const COLOR_MUTED_INK: Rgb = Rgb::new(168.0, 174.0, 186.0); // #A8AEBA (5.2:1 AA even over #FFFFFF)
+const COLOR_SIGNAL_CORAL: Rgb = Rgb::new(196.0, 52.0, 43.0); // #C4342B crisp Braun signal red (5.0:1 AA on pearl)
+const COLOR_DOT_CORAL: Rgb = Rgb::new(236.0, 112.0, 102.0); // #EC7066 status dot on dark matte
+
+const MATTE_DITHER_AMP: f32 = 0.25;
 const BAYER_4X4: [f32; 16] = [
     0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0,
 ];
 
 #[derive(Clone, Copy)]
-struct GlassTileStyle {
-    top_rgb: Rgb,
-    mid_rgb: Rgb,
-    bot_rgb: Rgb,
-    alpha_top: f32,
-    alpha_bot: f32,
-    top_sheen_alpha: f32,
-    rim_rgb: Rgb,
-    rim_top_alpha: f32,
-    rim_bot_alpha: f32,
+struct MatteTileStyle {
+    fill_rgb: Rgb,
+    fill_alpha: f32,
+    border_rgb: Rgb,
+    border_alpha: f32,
 }
 
-impl GlassTileStyle {
+const STYLE_INACTIVE_SCENARIO: MatteTileStyle = MatteTileStyle {
+    fill_rgb: COLOR_DARK_TILE,
+    fill_alpha: 0.84,
+    border_rgb: WHITE,
+    border_alpha: 0.12,
+};
+
+const STYLE_ACTIVE_PEARL: MatteTileStyle = MatteTileStyle {
+    fill_rgb: COLOR_PEARL_TILE,
+    fill_alpha: 0.97,
+    border_rgb: COLOR_PEARL_BORDER,
+    border_alpha: 0.20,
+};
+
+const STYLE_DARK_CAPSULE: MatteTileStyle = MatteTileStyle {
+    fill_rgb: COLOR_DARK_TILE,
+    fill_alpha: 0.88,
+    border_rgb: WHITE,
+    border_alpha: 0.14,
+};
+
+impl MatteTileStyle {
     fn lerp(self, other: Self, t: f32) -> Self {
         let k = t.clamp(0.0, 1.0);
-        let lf = |a: f32, b: f32| a + (b - a) * k;
         Self {
-            top_rgb: self.top_rgb.lerp(other.top_rgb, k),
-            mid_rgb: self.mid_rgb.lerp(other.mid_rgb, k),
-            bot_rgb: self.bot_rgb.lerp(other.bot_rgb, k),
-            alpha_top: lf(self.alpha_top, other.alpha_top),
-            alpha_bot: lf(self.alpha_bot, other.alpha_bot),
-            top_sheen_alpha: lf(self.top_sheen_alpha, other.top_sheen_alpha),
-            rim_rgb: self.rim_rgb.lerp(other.rim_rgb, k),
-            rim_top_alpha: lf(self.rim_top_alpha, other.rim_top_alpha),
-            rim_bot_alpha: lf(self.rim_bot_alpha, other.rim_bot_alpha),
+            fill_rgb: self.fill_rgb.lerp(other.fill_rgb, k),
+            fill_alpha: self.fill_alpha + (other.fill_alpha - self.fill_alpha) * k,
+            border_rgb: self.border_rgb.lerp(other.border_rgb, k),
+            border_alpha: self.border_alpha + (other.border_alpha - self.border_alpha) * k,
         }
     }
 }
-
-const STYLE_SCENARIO_INACTIVE: GlassTileStyle = GlassTileStyle {
-    top_rgb: Rgb::new(36.0, 39.0, 46.0),
-    mid_rgb: Rgb::new(21.0, 23.0, 28.0),
-    bot_rgb: Rgb::new(24.0, 26.0, 32.0),
-    alpha_top: 0.78,
-    alpha_bot: 0.84,
-    top_sheen_alpha: 0.045,
-    rim_rgb: WHITE,
-    rim_top_alpha: 0.21,
-    rim_bot_alpha: 0.05,
-};
-
-const STYLE_SCENARIO_ACTIVE: GlassTileStyle = GlassTileStyle {
-    top_rgb: Rgb::new(62.0, 66.0, 76.0),
-    mid_rgb: Rgb::new(36.0, 39.0, 47.0),
-    bot_rgb: Rgb::new(30.0, 33.0, 40.0),
-    alpha_top: 0.85,
-    alpha_bot: 0.90,
-    top_sheen_alpha: 0.09,
-    rim_rgb: WHITE,
-    rim_top_alpha: 0.38,
-    rim_bot_alpha: 0.10,
-};
-
-const STYLE_BOOST_ICON_ON: GlassTileStyle = GlassTileStyle {
-    top_rgb: Rgb::new(68.0, 38.0, 41.0),
-    mid_rgb: Rgb::new(38.0, 22.0, 25.0),
-    bot_rgb: Rgb::new(30.0, 19.0, 22.0),
-    alpha_top: 0.86,
-    alpha_bot: 0.90,
-    top_sheen_alpha: 0.08,
-    rim_rgb: COLOR_BOOST_RIM_ON,
-    rim_top_alpha: 0.36,
-    rim_bot_alpha: 0.09,
-};
-
-const STYLE_BOOST_STATUS_ON: GlassTileStyle = GlassTileStyle {
-    top_rgb: Rgb::new(54.0, 57.0, 65.0),
-    mid_rgb: Rgb::new(30.0, 32.0, 39.0),
-    bot_rgb: Rgb::new(25.0, 27.0, 33.0),
-    alpha_top: 0.85,
-    alpha_bot: 0.90,
-    top_sheen_alpha: 0.075,
-    rim_rgb: WHITE,
-    rim_top_alpha: 0.32,
-    rim_bot_alpha: 0.08,
-};
-
-const STYLE_PAIR_OFF: GlassTileStyle = GlassTileStyle {
-    top_rgb: Rgb::new(40.0, 43.0, 50.0),
-    mid_rgb: Rgb::new(22.0, 24.0, 29.0),
-    bot_rgb: Rgb::new(24.0, 26.0, 32.0),
-    alpha_top: 0.80,
-    alpha_bot: 0.85,
-    top_sheen_alpha: 0.05,
-    rim_rgb: WHITE,
-    rim_top_alpha: 0.24,
-    rim_bot_alpha: 0.06,
-};
 
 const TEXT_SUPERSAMPLE: i32 = 3;
 const TEXT_SCRATCH_W: u32 = 2304;
@@ -210,14 +169,6 @@ struct Rgb {
 impl Rgb {
     const fn new(r: f32, g: f32, b: f32) -> Self {
         Self { r, g, b }
-    }
-
-    const fn from_u8(r: u8, g: u8, b: u8) -> Self {
-        Self {
-            r: r as f32,
-            g: g as f32,
-            b: b as f32,
-        }
     }
 
     fn lerp(self, other: Self, t: f32) -> Self {
@@ -327,7 +278,6 @@ pub struct OsdBoostState {
     pub progress: f32,
     #[allow(dead_code)]
     pub anim_age_sec: f32,
-    #[allow(dead_code)]
     pub turbine_angle: f32,
 }
 
@@ -335,6 +285,7 @@ pub struct OsdBoostState {
 pub struct OsdInfoState {
     pub title: String,
     pub subtitle: String,
+    #[allow(dead_code)]
     pub accent_rgb: (u8, u8, u8),
     #[allow(dead_code)]
     pub source_badge: String,
@@ -358,51 +309,56 @@ pub fn write_bgra_premultiplied(rgba: &[u8], out_bgra: &mut [u8], global_alpha: 
     }
 }
 
+/// Renders 5 completely discrete (ayrık), horizontally aligned minimalist tiles.
+/// Inactive tiles are quiet flat dark matte (#131519); the active mode tile inverts
+/// cleanly to Warm Pearl (#F5F4F0) with deep #111214 ink for instant peripheral recognition.
 pub fn render_osd_scenario_frame_rgba(state: &OsdScenarioState) -> (u32, u32, Vec<u8>) {
     let mut canvas = Canvas::new(SCENARIO_OSD_W, SCENARIO_OSD_H);
     let spring_clamped = state.spring_pos.clamp(0.0, (TILE_COUNT - 1) as f32);
 
-    for (slot, meta) in SCENARIO_OSD_SLOTS.iter().enumerate() {
+    let mut active_weights = [0.0f32; TILE_COUNT];
+    for (slot, weight) in active_weights.iter_mut().enumerate() {
         let prox = (1.0 - (slot as f32 - spring_clamped).abs()).clamp(0.0, 1.0);
-        let prox_eased = prox * prox * (3.0 - 2.0 * prox);
+        // Decisive smoothstep polarity curve prevents mid-grey ink/fill crossover during spring travel.
+        let shaped = smoothstep(0.22, 0.88, prox);
+        *weight = shaped;
+
         let cx = tile_center_x(slot as f32);
-        let cy = scenario_tile_cy(prox_eased);
-        let style = STYLE_SCENARIO_INACTIVE.lerp(STYLE_SCENARIO_ACTIVE, prox_eased);
+        let style = STYLE_INACTIVE_SCENARIO.lerp(STYLE_ACTIVE_PEARL, shaped);
+        draw_matte_tile(
+            &mut canvas,
+            cx,
+            SCENARIO_TILE_CY,
+            SCENARIO_TILE_HW,
+            SCENARIO_TILE_HH,
+            SCENARIO_TILE_R,
+            style,
+        );
 
-        draw_frosted_glass_tile(&mut canvas, cx, cy, TILE_W * 0.5, TILE_H * 0.5, TILE_R, style);
-
-        if prox_eased > 0.02 {
-            let dot_r = CITRON_DOT_R * (0.65 + 0.35 * prox_eased);
-            draw_filled_dot(&mut canvas, cx, cy + CITRON_DOT_DY, dot_r, COLOR_CITRON, prox_eased);
-        }
-
-        let fg = COLOR_INACTIVE_FG.lerp(COLOR_ACTIVE_FG, prox_eased);
-        let alpha = INACTIVE_FG_ALPHA + (1.0 - INACTIVE_FG_ALPHA) * prox_eased;
-        draw_scenario_icon(&mut canvas, meta.scenario, cx, cy + SCENARIO_ICON_DY, fg, alpha);
+        let ink = COLOR_MUTED_INK.lerp(COLOR_DARK_INK, shaped);
+        draw_scenario_icon(
+            &mut canvas,
+            SCENARIO_OSD_SLOTS[slot].scenario,
+            cx,
+            SCENARIO_ICON_CY,
+            ink,
+            1.0,
+        );
     }
 
     with_text_rasterizer(|tr| {
+        let label_spec = FontSpec::new_tenths(FontKind::SansSemiBold, 130);
         for (slot, meta) in SCENARIO_OSD_SLOTS.iter().enumerate() {
-            let prox = (1.0 - (slot as f32 - spring_clamped).abs()).clamp(0.0, 1.0);
-            let prox_eased = prox * prox * (3.0 - 2.0 * prox);
             let cx = tile_center_x(slot as f32);
-            let cy = scenario_tile_cy(prox_eased);
-            let kind = if prox > 0.45 {
-                FontKind::SansSemiBold
-            } else {
-                FontKind::SansMedium
-            };
-            let spec = FontSpec::new_tenths(kind, 135);
-            let fg = COLOR_INACTIVE_FG.lerp(COLOR_ACTIVE_FG, prox_eased);
-            let alpha = INACTIVE_FG_ALPHA + (1.0 - INACTIVE_FG_ALPHA) * prox_eased;
+            let ink = COLOR_MUTED_INK.lerp(COLOR_DARK_INK, active_weights[slot]);
             tr.draw_centered(
                 &mut canvas,
                 meta.label,
                 cx,
-                cy + SCENARIO_LABEL_DY,
-                spec,
-                fg,
-                alpha,
+                SCENARIO_LABEL_CY,
+                label_spec,
+                ink,
+                1.0,
             );
         }
     });
@@ -410,127 +366,167 @@ pub fn render_osd_scenario_frame_rgba(state: &OsdScenarioState) -> (u32, u32, Ve
     (SCENARIO_OSD_W, SCENARIO_OSD_H, canvas.data)
 }
 
+/// Renders Cooler Boost as two discrete, cleanly separated 56px-tall matte tiles:
+/// [ 56x56 Snowflake Icon Tile ]  (14px air gap)  [ Cooler Boost      ● Açık / ○ Kapalı ]
 pub fn render_osd_boost_frame_rgba(state: &OsdBoostState) -> (u32, u32, Vec<u8>) {
     let mut canvas = Canvas::new(BOOST_OSD_W, BOOST_OSD_H);
 
-    let (icon_style, status_style, status_text, status_color, status_kind, icon_color, dot_color) =
-        if state.enabled {
-            (
-                STYLE_BOOST_ICON_ON,
-                STYLE_BOOST_STATUS_ON,
-                "Açık",
-                COLOR_BOOST_ON,
-                FontKind::SansSemiBold,
-                COLOR_BOOST_ON,
-                COLOR_BOOST_DOT_ON,
-            )
-        } else {
-            (
-                STYLE_PAIR_OFF,
-                STYLE_PAIR_OFF,
-                "Kapalı",
-                COLOR_INACTIVE_FG,
-                FontKind::SansMedium,
-                COLOR_INACTIVE_FG,
-                COLOR_BOOST_DOT_OFF,
-            )
-        };
+    let (icon_tile_style, icon_col) = if state.enabled {
+        (STYLE_ACTIVE_PEARL, COLOR_SIGNAL_CORAL)
+    } else {
+        (STYLE_INACTIVE_SCENARIO, COLOR_MUTED_INK)
+    };
 
-    draw_frosted_glass_tile(
+    draw_matte_tile(
         &mut canvas,
-        PAIR_ICON_TILE_CX,
-        PAIR_TILE_CY,
-        PAIR_ICON_TILE_W * 0.5,
-        PAIR_TILE_H * 0.5,
-        PAIR_TILE_R,
-        icon_style,
-    );
-    draw_frosted_glass_tile(
-        &mut canvas,
-        BOOST_RIGHT_TILE_CX,
-        PAIR_TILE_CY,
-        BOOST_RIGHT_TILE_W * 0.5,
-        PAIR_TILE_H * 0.5,
-        PAIR_TILE_R,
-        status_style,
+        ICON_TILE_CX,
+        COMPACT_CY,
+        ICON_TILE_HW,
+        COMPACT_HH,
+        COMPACT_R,
+        icon_tile_style,
     );
 
-    draw_boost_snowflake_icon(&mut canvas, PAIR_ICON_TILE_CX, PAIR_TILE_CY, icon_color, 1.0);
+    draw_boost_snowflake_icon(
+        &mut canvas,
+        ICON_TILE_CX,
+        COMPACT_CY,
+        state.turbine_angle,
+        icon_col,
+        1.0,
+    );
+
+    draw_matte_tile(
+        &mut canvas,
+        BOOST_BODY_CX,
+        COMPACT_CY,
+        BOOST_BODY_HW,
+        COMPACT_HH,
+        COMPACT_R,
+        STYLE_DARK_CAPSULE,
+    );
 
     with_text_rasterizer(|tr| {
-        let title_spec = FontSpec::new_tenths(FontKind::SansSemiBold, 155);
-        let status_spec = FontSpec::new_tenths(status_kind, 140);
+        let title_spec = FontSpec::new_tenths(FontKind::SansSemiBold, 140);
         tr.draw_left(
             &mut canvas,
             "Cooler Boost",
-            PAIR_TEXT_X,
-            PAIR_TILE_CY,
+            BOOST_TEXT_LEFT_X,
+            COMPACT_CY,
             title_spec,
-            COLOR_ACTIVE_FG,
+            COLOR_LIGHT_INK,
             1.0,
         );
 
-        let (status_w, _) = tr.measure(status_text, status_spec);
-        let status_left_x = BOOST_RIGHT_EDGE_X - status_w;
-        let dot_cx = status_left_x - BOOST_STATUS_DOT_GAP - BOOST_STATUS_DOT_R;
-        draw_filled_dot(&mut canvas, dot_cx, PAIR_TILE_CY, BOOST_STATUS_DOT_R, dot_color, 1.0);
-        tr.draw_left(
+        let status_spec = FontSpec::new_tenths(FontKind::SansSemiBold, 128);
+        let status_label = if state.enabled { "Açık" } else { "Kapalı" };
+        let status_fg = if state.enabled {
+            COLOR_LIGHT_INK
+        } else {
+            COLOR_MUTED_INK
+        };
+        let status_w = tr.draw_right(
             &mut canvas,
-            status_text,
-            status_left_x,
-            PAIR_TILE_CY,
+            status_label,
+            BOOST_TEXT_RIGHT_X,
+            COMPACT_CY,
             status_spec,
-            status_color,
+            status_fg,
             1.0,
         );
+
+        let dot_cx = BOOST_TEXT_RIGHT_X - status_w - 8.5;
+        if state.enabled {
+            draw_filled_dot(&mut canvas, dot_cx, COMPACT_CY, 3.0, COLOR_DOT_CORAL, 1.0);
+        } else {
+            draw_ring_dot(
+                &mut canvas,
+                dot_cx,
+                COMPACT_CY,
+                2.8,
+                0.9,
+                COLOR_MUTED_INK,
+                0.92,
+            );
+        }
     });
 
     (BOOST_OSD_W, BOOST_OSD_H, canvas.data)
 }
 
+/// Renders brief hardware notifications as two discrete 56px-tall matte tiles:
+/// [ 56x56 Pearl Icon Tile ]  (14px air gap)  [ Title (+ optional compact subtitle) ]
 pub fn render_osd_info_frame_rgba(state: &OsdInfoState) -> (u32, u32, Vec<u8>) {
     let mut canvas = Canvas::new(INFO_OSD_W, INFO_OSD_H);
-    let accent = Rgb::from_u8(state.accent_rgb.0, state.accent_rgb.1, state.accent_rgb.2);
-    let icon_color = accent.lerp(COLOR_INFO_ICON_BASE, 0.58);
 
-    let mut left_style = STYLE_BOOST_STATUS_ON;
-    left_style.top_rgb = left_style.top_rgb.lerp(accent, 0.18);
-    left_style.rim_rgb = left_style.rim_rgb.lerp(accent, 0.18);
-
-    draw_frosted_glass_tile(
+    draw_matte_tile(
         &mut canvas,
-        PAIR_ICON_TILE_CX,
-        PAIR_TILE_CY,
-        PAIR_ICON_TILE_W * 0.5,
-        PAIR_TILE_H * 0.5,
-        PAIR_TILE_R,
-        left_style,
-    );
-    draw_frosted_glass_tile(
-        &mut canvas,
-        INFO_RIGHT_TILE_CX,
-        PAIR_TILE_CY,
-        INFO_RIGHT_TILE_W * 0.5,
-        PAIR_TILE_H * 0.5,
-        PAIR_TILE_R,
-        STYLE_BOOST_STATUS_ON,
+        ICON_TILE_CX,
+        COMPACT_CY,
+        ICON_TILE_HW,
+        COMPACT_HH,
+        COMPACT_R,
+        STYLE_ACTIVE_PEARL,
     );
 
-    draw_info_icon(&mut canvas, &state.title, &state.subtitle, PAIR_ICON_TILE_CX, PAIR_TILE_CY, icon_color);
+    draw_info_icon(
+        &mut canvas,
+        &state.title,
+        &state.subtitle,
+        ICON_TILE_CX,
+        COMPACT_CY,
+        COLOR_DARK_INK,
+    );
+
+    draw_matte_tile(
+        &mut canvas,
+        INFO_BODY_CX,
+        COMPACT_CY,
+        INFO_BODY_HW,
+        COMPACT_HH,
+        COMPACT_R,
+        STYLE_DARK_CAPSULE,
+    );
 
     with_text_rasterizer(|tr| {
-        let title_spec = FontSpec::new_tenths(FontKind::SansSemiBold, 155);
-        let sub_spec = FontSpec::new_tenths(FontKind::SansMedium, 130);
-        tr.draw_left(&mut canvas, &state.title, PAIR_TEXT_X, 36.5, title_spec, COLOR_ACTIVE_FG, 1.0);
-        tr.draw_left(
-            &mut canvas,
-            &state.subtitle,
-            PAIR_TEXT_X,
-            58.0,
-            sub_spec,
-            COLOR_INACTIVE_FG,
-            1.0,
-        );
+        let max_w = (INFO_TEXT_RIGHT_X - INFO_TEXT_LEFT_X).max(40.0);
+        let sub_trimmed = state.subtitle.trim();
+        if sub_trimmed.is_empty() {
+            let title_spec = FontSpec::new_tenths(FontKind::SansSemiBold, 140);
+            let fitted = tr.fit_text(state.title.trim(), title_spec, max_w);
+            tr.draw_left(
+                &mut canvas,
+                &fitted,
+                INFO_TEXT_LEFT_X,
+                COMPACT_CY,
+                title_spec,
+                COLOR_LIGHT_INK,
+                1.0,
+            );
+        } else {
+            let title_spec = FontSpec::new_tenths(FontKind::SansSemiBold, 135);
+            let sub_spec = FontSpec::new_tenths(FontKind::SansMedium, 118);
+            let fitted_title = tr.fit_text(state.title.trim(), title_spec, max_w);
+            let fitted_sub = tr.fit_text(sub_trimmed, sub_spec, max_w);
+            tr.draw_left(
+                &mut canvas,
+                &fitted_title,
+                INFO_TEXT_LEFT_X,
+                INFO_TWO_LINE_TOP_CY,
+                title_spec,
+                COLOR_LIGHT_INK,
+                1.0,
+            );
+            tr.draw_left(
+                &mut canvas,
+                &fitted_sub,
+                INFO_TEXT_LEFT_X,
+                INFO_TWO_LINE_BOT_CY,
+                sub_spec,
+                COLOR_MUTED_INK,
+                1.0,
+            );
+        }
     });
 
     (INFO_OSD_W, INFO_OSD_H, canvas.data)
@@ -578,38 +574,23 @@ impl Canvas {
     }
 }
 
-fn draw_frosted_glass_tile(
+fn draw_matte_tile(
     canvas: &mut Canvas,
     cx: f32,
     cy: f32,
     hw: f32,
     hh: f32,
     radius: f32,
-    style: GlassTileStyle,
+    style: MatteTileStyle,
 ) {
     let x0 = ((cx - hw).floor() as i32 - 2).max(0);
     let x1 = ((cx + hw).ceil() as i32 + 2).min(canvas.w as i32 - 1);
     let y0 = ((cy - hh).floor() as i32 - 2).max(0);
     let y1 = ((cy + hh).ceil() as i32 + 2).min(canvas.h as i32 - 1);
-    let top_y = cy - hh;
-    let inv_h = 1.0 / (2.0 * hh).max(1.0);
 
     for y in y0..=y1 {
         let py = y as f32 + 0.5;
         let dy = py - cy;
-        let v = ((py - top_y) * inv_h).clamp(0.0, 1.0);
-        let fill_base = if v < 0.5 {
-            style.top_rgb.lerp(style.mid_rgb, v * 2.0)
-        } else {
-            style.mid_rgb.lerp(style.bot_rgb, (v - 0.5) * 2.0)
-        };
-        let fill_alpha = style.alpha_top + (style.alpha_bot - style.alpha_top) * v;
-        let sheen_t = if v < 0.35 {
-            let phase = (v / 0.35) * FRAC_PI_2;
-            phase.cos().powi(2)
-        } else {
-            0.0
-        };
         let bayer_row = (y as usize & 3) * 4;
 
         for x in x0..=x1 {
@@ -625,27 +606,14 @@ fn draw_frosted_glass_tile(
             }
 
             let dither = ((BAYER_4X4[bayer_row + (x as usize & 3)] / 15.0) - 0.5)
-                * (2.0 * GLASS_DITHER_AMP);
-            canvas.blend(x, y, fill_base.offset(dither), fill_alpha * cov);
+                * (2.0 * MATTE_DITHER_AMP);
+            canvas.blend(x, y, style.fill_rgb.offset(dither), style.fill_alpha * cov);
 
-            if sheen_t > 0.001 && style.top_sheen_alpha > 0.001 {
-                canvas.blend(x, y, WHITE, style.top_sheen_alpha * sheen_t * cov);
-            }
-
-            let (_, ny) = rounded_box_normal(dx, dy, hw, hh, radius);
-            if ny > 0.35 && d > -2.2 && d < -1.0 {
-                let inner_depth = smoothstep(-2.2, -1.6, d) * (1.0 - smoothstep(-1.6, -1.0, d));
-                if inner_depth > 0.001 {
-                    canvas.blend(x, y, BLACK, 0.20 * inner_depth * cov);
+            if style.border_alpha > 0.001 {
+                let rim_mask = (1.0 - smoothstep(-0.15, 0.35, d)) * smoothstep(-1.35, -0.75, d);
+                if rim_mask > 0.001 {
+                    canvas.blend(x, y, style.border_rgb, style.border_alpha * rim_mask * cov);
                 }
-            }
-
-            let rim_mask = (1.0 - smoothstep(-0.15, 0.35, d)) * smoothstep(-1.45, -0.85, d);
-            if rim_mask > 0.001 {
-                let light_t = ((1.0 - ny) * 0.5).clamp(0.0, 1.0);
-                let rim_alpha =
-                    style.rim_bot_alpha + (style.rim_top_alpha - style.rim_bot_alpha) * light_t;
-                canvas.blend(x, y, style.rim_rgb, rim_alpha * rim_mask * cov);
             }
         }
     }
@@ -674,6 +642,34 @@ fn draw_filled_dot(canvas: &mut Canvas, cx: f32, cy: f32, radius: f32, color: Rg
     }
 }
 
+fn draw_ring_dot(
+    canvas: &mut Canvas,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    stroke_hw: f32,
+    color: Rgb,
+    alpha: f32,
+) {
+    let pad = (radius + stroke_hw).ceil() as i32 + 2;
+    let x0 = (cx.floor() as i32 - pad).max(0);
+    let x1 = (cx.ceil() as i32 + pad).min(canvas.w as i32 - 1);
+    let y0 = (cy.floor() as i32 - pad).max(0);
+    let y1 = (cy.ceil() as i32 + pad).min(canvas.h as i32 - 1);
+
+    for y in y0..=y1 {
+        let py = y as f32 + 0.5 - cy;
+        for x in x0..=x1 {
+            let px = x as f32 + 0.5 - cx;
+            let d = sd_circle(px, py, radius).abs();
+            let cov = (1.0 - smoothstep(stroke_hw - 0.45, stroke_hw + 0.45, d)).clamp(0.0, 1.0);
+            if cov > 0.001 {
+                canvas.blend(x, y, color, cov * alpha);
+            }
+        }
+    }
+}
+
 fn draw_scenario_icon(
     canvas: &mut Canvas,
     scenario: Scenario,
@@ -687,7 +683,7 @@ fn draw_scenario_icon(
     let x1 = (cx.ceil() as i32 + pad).min(canvas.w as i32 - 1);
     let y0 = (cy.floor() as i32 - pad).max(0);
     let y1 = (cy.ceil() as i32 + pad).min(canvas.h as i32 - 1);
-    let stroke_hw = 0.92;
+    let stroke_hw = 0.90;
     let inv_scale = 1.0 / ICON_SCALE;
 
     for y in y0..=y1 {
@@ -709,20 +705,30 @@ fn draw_scenario_icon(
     }
 }
 
-fn draw_boost_snowflake_icon(canvas: &mut Canvas, cx: f32, cy: f32, col: Rgb, alpha: f32) {
+fn draw_boost_snowflake_icon(
+    canvas: &mut Canvas,
+    cx: f32,
+    cy: f32,
+    angle_rad: f32,
+    col: Rgb,
+    alpha: f32,
+) {
     let pad = 18i32;
     let x0 = (cx.floor() as i32 - pad).max(0);
     let x1 = (cx.ceil() as i32 + pad).min(canvas.w as i32 - 1);
     let y0 = (cy.floor() as i32 - pad).max(0);
     let y1 = (cy.ceil() as i32 + pad).min(canvas.h as i32 - 1);
-    let stroke_hw = 0.95;
+    let stroke_hw = 0.94;
     let inv_scale = 1.0 / ICON_SCALE;
+    let (sin_a, cos_a) = (-angle_rad).sin_cos();
 
     for y in y0..=y1 {
         let py = (y as f32 + 0.5 - cy) * inv_scale;
         for x in x0..=x1 {
             let px = (x as f32 + 0.5 - cx) * inv_scale;
-            let d = sd_icon_snowflake(px, py) * ICON_SCALE;
+            let rx = px * cos_a - py * sin_a;
+            let ry = px * sin_a + py * cos_a;
+            let d = sd_icon_snowflake(rx, ry) * ICON_SCALE;
             let cov = 1.0 - smoothstep(stroke_hw - 0.45, stroke_hw + 0.45, d);
             if cov > 0.001 {
                 canvas.blend(x, y, col, cov * alpha);
@@ -735,13 +741,30 @@ fn draw_info_icon(canvas: &mut Canvas, title: &str, subtitle: &str, cx: f32, cy:
     let key = format!("{title} {subtitle}").to_lowercase();
     let kind = if key.contains("kamera") || key.contains("webcam") {
         InfoIconKind::Camera
-    } else if key.contains("klavye") || key.contains("backlight") || key.contains("ışık") || key.contains("isik") {
+    } else if key.contains("klavye")
+        || key.contains("backlight")
+        || key.contains("ışık")
+        || key.contains("isik")
+    {
         InfoIconKind::Keyboard
-    } else if key.contains("pil") || key.contains("batarya") || key.contains("şarj") || key.contains("sarj") || key.contains("limit") {
+    } else if key.contains("pil")
+        || key.contains("batarya")
+        || key.contains("şarj")
+        || key.contains("sarj")
+        || key.contains("limit")
+    {
         InfoIconKind::Battery
-    } else if key.contains("ai") || key.contains("eğri") || key.contains("egri") || key.contains("akıllı") {
+    } else if key.contains("ai")
+        || key.contains("eğri")
+        || key.contains("egri")
+        || key.contains("akıllı")
+    {
         InfoIconKind::Curve
-    } else if key.contains("fan") || key.contains("soğut") || key.contains("sogut") || key.contains("rpm") {
+    } else if key.contains("fan")
+        || key.contains("soğut")
+        || key.contains("sogut")
+        || key.contains("rpm")
+    {
         InfoIconKind::Rotor
     } else {
         InfoIconKind::Shield
@@ -752,7 +775,7 @@ fn draw_info_icon(canvas: &mut Canvas, title: &str, subtitle: &str, cx: f32, cy:
     let x1 = (cx.ceil() as i32 + pad).min(canvas.w as i32 - 1);
     let y0 = (cy.floor() as i32 - pad).max(0);
     let y1 = (cy.ceil() as i32 + pad).min(canvas.h as i32 - 1);
-    let stroke_hw = 0.92;
+    let stroke_hw = 0.90;
     let inv_scale = 1.0 / ICON_SCALE;
 
     for y in y0..=y1 {
@@ -769,7 +792,7 @@ fn draw_info_icon(canvas: &mut Canvas, title: &str, subtitle: &str, cx: f32, cy:
             } * ICON_SCALE;
             let cov = 1.0 - smoothstep(stroke_hw - 0.45, stroke_hw + 0.45, d);
             if cov > 0.001 {
-                canvas.blend(x, y, col, cov * 0.96);
+                canvas.blend(x, y, col, cov);
             }
         }
     }
@@ -801,17 +824,19 @@ fn sd_icon_laminar(px: f32, py: f32) -> f32 {
     let l1 = sd_segment(px, py, -9.0, -4.6, 5.2, -4.6);
     let l2 = sd_segment(px, py, -9.5, 0.0, 9.5, 0.0);
     let l3 = sd_segment(px, py, -5.2, 4.6, 9.0, 4.6);
-    let chev = sd_segment(px, py, 6.8, -2.4, 9.5, 0.0).min(sd_segment(px, py, 6.8, 2.4, 9.5, 0.0));
+    let chev =
+        sd_segment(px, py, 6.8, -2.4, 9.5, 0.0).min(sd_segment(px, py, 6.8, 2.4, 9.5, 0.0));
     l1.min(l2).min(l3).min(chev)
 }
 
 fn sd_icon_dial_needle(px: f32, py: f32) -> f32 {
-    let arc = sd_arc_small(px, py - 1.5, 8.8, 145.0, 250.0);
-    let t_l = sd_segment(px, py, -7.2, -2.5, -5.8, -1.7);
-    let t_m = sd_segment(px, py, 0.0, -7.3, 0.0, -5.7);
-    let t_r = sd_segment(px, py, 7.2, -2.5, 5.8, -1.7);
-    let needle = sd_segment(px, py, 0.0, 1.5, 5.2, -3.6);
-    let hub = sd_circle(px, py - 1.5, 1.6).abs();
+    let cy = 1.8;
+    let arc = sd_arc_small(px, py - cy, 8.8, 145.0, 250.0);
+    let t_l = sd_segment(px, py, -7.2, -2.2, -5.8, -1.4);
+    let t_m = sd_segment(px, py, 0.0, -7.0, 0.0, -5.4);
+    let t_r = sd_segment(px, py, 7.2, -2.2, 5.8, -1.4);
+    let needle = sd_segment(px, py, 0.0, cy, 5.2, -3.3);
+    let hub = sd_circle(px, py - cy, 1.6).abs();
     arc.min(t_l).min(t_m).min(t_r).min(needle).min(hub)
 }
 
@@ -855,14 +880,15 @@ fn sd_icon_camera(px: f32, py: f32) -> f32 {
 }
 
 fn sd_icon_keyboard(px: f32, py: f32) -> f32 {
-    let frame = sd_rounded_box(px, py - 1.2, 9.8, 5.8, 1.6).abs();
-    let keys = sd_segment(px, py, -6.0, -1.2, -4.0, -1.2)
-        .min(sd_segment(px, py, -1.0, -1.2, 1.0, -1.2))
-        .min(sd_segment(px, py, 4.0, -1.2, 6.0, -1.2))
-        .min(sd_segment(px, py, -4.5, 2.4, 4.5, 2.4));
-    let rays = sd_segment(px, py, 0.0, -7.4, 0.0, -9.8)
-        .min(sd_segment(px, py, -4.8, -7.0, -6.4, -8.8))
-        .min(sd_segment(px, py, 4.8, -7.0, 6.4, -8.8));
+    let oy = py - 1.4;
+    let frame = sd_rounded_box(px, oy - 1.2, 9.8, 5.8, 1.6).abs();
+    let keys = sd_segment(px, oy, -6.0, -1.2, -4.0, -1.2)
+        .min(sd_segment(px, oy, -1.0, -1.2, 1.0, -1.2))
+        .min(sd_segment(px, oy, 4.0, -1.2, 6.0, -1.2))
+        .min(sd_segment(px, oy, -4.5, 2.4, 4.5, 2.4));
+    let rays = sd_segment(px, oy, 0.0, -7.4, 0.0, -9.6)
+        .min(sd_segment(px, oy, -4.8, -7.0, -6.4, -8.6))
+        .min(sd_segment(px, oy, 4.8, -7.0, 6.4, -8.6));
     frame.min(keys).min(rays)
 }
 
@@ -943,27 +969,7 @@ fn sd_icon_shield(px: f32, py: f32) -> f32 {
 
 #[inline]
 fn tile_center_x(slot_f: f32) -> f32 {
-    TILE_START_X + slot_f * (TILE_W + TILE_GAP) + TILE_W * 0.5
-}
-
-#[inline]
-fn scenario_tile_cy(prox_eased: f32) -> f32 {
-    TILE_BASE_CY - TILE_ACTIVE_LIFT * prox_eased
-}
-
-fn rounded_box_normal(dx: f32, dy: f32, half_w: f32, half_h: f32, radius: f32) -> (f32, f32) {
-    let sx = if dx < 0.0 { -1.0 } else { 1.0 };
-    let sy = if dy < 0.0 { -1.0 } else { 1.0 };
-    let qx = dx.abs() - (half_w - radius);
-    let qy = dy.abs() - (half_h - radius);
-    if qx > 0.0 && qy > 0.0 {
-        let len = (qx * qx + qy * qy).sqrt().max(0.0001);
-        (sx * qx / len, sy * qy / len)
-    } else if qx > qy {
-        (sx, 0.0)
-    } else {
-        (0.0, sy)
-    }
+    SCENARIO_TILE_START_X + slot_f * (SCENARIO_TILE_W + SCENARIO_TILE_GAP) + SCENARIO_TILE_HW
 }
 
 fn sd_arc_small(dx: f32, dy: f32, radius: f32, start_deg: f32, span_deg: f32) -> f32 {
@@ -1059,7 +1065,7 @@ struct CachedGlyphRun {
     alpha_hi: Vec<u8>,
 }
 
-const GLYPH_CACHE_MAX_ENTRIES: usize = 64;
+const GLYPH_CACHE_MAX_ENTRIES: usize = 128;
 
 fn ensure_bundled_fonts_registered() -> u8 {
     *BUNDLED_FONTS_MASK.get_or_init(|| {
@@ -1122,7 +1128,12 @@ fn font_candidates(kind: FontKind, registered_mask: u8) -> (&'static str, i32, &
         }
         FontKind::MonoSemiBold => {
             if (registered_mask & (1 << 5)) != 0 {
-                ("JetBrains Mono SemiBold", FW_NORMAL.0 as i32, "Cascadia Mono", FW_SEMIBOLD.0 as i32)
+                (
+                    "JetBrains Mono SemiBold",
+                    FW_NORMAL.0 as i32,
+                    "Cascadia Mono",
+                    FW_SEMIBOLD.0 as i32,
+                )
             } else {
                 ("Cascadia Mono", FW_SEMIBOLD.0 as i32, "Consolas", FW_BOLD.0 as i32)
             }
@@ -1137,11 +1148,6 @@ fn font_candidates(kind: FontKind, registered_mask: u8) -> (&'static str, i32, &
     }
 }
 
-/// 3x supersampled alpha-preserving Win32 GDI text rasterizer.
-/// Loads bundled IBM Plex Sans and JetBrains Mono TTFs via AddFontMemResourceEx,
-/// renders grayscale anti-aliased glyphs (ANTIALIASED_QUALITY, never ClearType)
-/// at 3x pixel height onto a pure-black scratch DIB, and box-averages 3x3 down
-/// onto the straight RGBA canvas.
 struct TextRasterizer {
     hdc: HDC,
     bitmap: HBITMAP,
@@ -1177,14 +1183,7 @@ impl TextRasterizer {
             };
 
             let mut raw_bits: *mut c_void = ptr::null_mut();
-            let bitmap = match CreateDIBSection(
-                hdc,
-                &bmi,
-                DIB_RGB_COLORS,
-                &mut raw_bits,
-                None,
-                0,
-            ) {
+            let bitmap = match CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &mut raw_bits, None, 0) {
                 Ok(bmp) if !bmp.0.is_null() && !raw_bits.is_null() => bmp,
                 Ok(_) => {
                     let _ = DeleteDC(hdc);
@@ -1335,7 +1334,10 @@ impl TextRasterizer {
             }
         }
 
-        let cap_h_hi = (tm.tmAscent as f32 * 0.72).max(1.0);
+        // True cap-height optical center (stripping tmInternalLeading diacritic headroom)
+        // so single-line labels sit dead-center inside compact capsules.
+        let clean_ascent = (tm.tmAscent - tm.tmInternalLeading).max(1) as f32;
+        let cap_h_hi = (clean_ascent * 0.90).max(1.0);
         let baseline_hi = pad_y as f32 + tm.tmAscent as f32;
         let optical_center_hi = baseline_hi - cap_h_hi * 0.5;
         let inv = 1.0 / TEXT_SUPERSAMPLE as f32;
@@ -1373,6 +1375,23 @@ impl TextRasterizer {
         }
     }
 
+    fn fit_text(&mut self, text: &str, spec: FontSpec, max_width_px: f32) -> String {
+        if text.is_empty() || self.measure(text, spec).0 <= max_width_px {
+            return text.to_string();
+        }
+        let chars: Vec<char> = text.chars().collect();
+        let mut keep = chars.len();
+        while keep > 1 {
+            keep -= 1;
+            let mut candidate: String = chars[..keep].iter().collect();
+            candidate.push('…');
+            if self.measure(&candidate, spec).0 <= max_width_px {
+                return candidate;
+            }
+        }
+        "…".to_string()
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw_centered(
         &mut self,
@@ -1389,6 +1408,24 @@ impl TextRasterizer {
             return 0.0;
         }
         self.draw_left(canvas, text, cx - w * 0.5, cy, spec, color, alpha)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_right(
+        &mut self,
+        canvas: &mut Canvas,
+        text: &str,
+        right_x: f32,
+        cy: f32,
+        spec: FontSpec,
+        color: Rgb,
+        alpha: f32,
+    ) -> f32 {
+        let (w, _) = self.measure(text, spec);
+        if w <= 0.0 {
+            return 0.0;
+        }
+        self.draw_left(canvas, text, right_x - w, cy, spec, color, alpha)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1601,13 +1638,6 @@ mod tests {
         }
     }
 
-    fn assert_transparent_column(rgba: &[u8], w: u32, h: u32, x: u32, label: &str) {
-        for y in 0..h {
-            let a = rgba[((y * w + x) * 4 + 3) as usize];
-            assert_eq!(a, 0, "{label}: gap column x={x}, y={y} must be transparent, got alpha={a}");
-        }
-    }
-
     fn assert_horizontally_symmetric_margins(rgba: &[u8], w: u32, h: u32, label: &str) {
         let mid_y = h / 2;
         let left_first = (0..w)
@@ -1623,6 +1653,10 @@ mod tests {
             left_margin, right_margin,
             "{label}: horizontal margins must match exactly (left={left_margin}, right={right_margin})"
         );
+        assert_eq!(
+            left_margin, 12,
+            "{label}: expected crisp 12px outer perimeter margin, got {left_margin}px"
+        );
     }
 
     fn srgb_luminance(rgb: Rgb) -> f32 {
@@ -1635,6 +1669,12 @@ mod tests {
             }
         };
         0.2126 * lin(rgb.r) + 0.7152 * lin(rgb.g) + 0.0722 * lin(rgb.b)
+    }
+
+    fn contrast_ratio(a: Rgb, b: Rgb) -> f32 {
+        let la = srgb_luminance(a);
+        let lb = srgb_luminance(b);
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
     }
 
     #[test]
@@ -1660,132 +1700,80 @@ mod tests {
     }
 
     #[test]
-    fn scenario_frame_has_exact_dimensions_translucent_hull_and_symmetry() {
+    fn scenario_frame_renders_five_discrete_tiles_with_pure_air_gaps_and_pearl_polarity() {
         let (w, h, rgba) =
-            render_osd_scenario_frame_rgba(&sample_scenario_state(Scenario::Balanced, 1.0));
+            render_osd_scenario_frame_rgba(&sample_scenario_state(Scenario::Extreme, 2.0));
         assert_eq!((w, h), (SCENARIO_OSD_W, SCENARIO_OSD_H));
-        assert_eq!((w, h), (640, 124));
+        assert_eq!((w, h), (606, 104));
         assert_eq!(rgba.len(), (w * h * 4) as usize);
-        assert_all_perimeter_pixels_transparent(&rgba, w, h, "scenario_balanced");
-        assert_horizontally_symmetric_margins(&rgba, w, h, "scenario");
+        assert_all_perimeter_pixels_transparent(&rgba, w, h, "scenario_discrete");
+        assert_horizontally_symmetric_margins(&rgba, w, h, "scenario_discrete");
 
         let tiles: Vec<(f32, f32, f32, f32, f32)> = (0..TILE_COUNT)
             .map(|slot| {
-                let prox = (1.0 - (slot as f32 - 1.0).abs()).clamp(0.0, 1.0);
-                let prox_eased = prox * prox * (3.0 - 2.0 * prox);
                 (
                     tile_center_x(slot as f32),
-                    scenario_tile_cy(prox_eased),
-                    TILE_W * 0.5,
-                    TILE_H * 0.5,
-                    TILE_R,
+                    SCENARIO_TILE_CY,
+                    SCENARIO_TILE_HW,
+                    SCENARIO_TILE_HH,
+                    SCENARIO_TILE_R,
                 )
             })
             .collect();
-        assert_zero_exterior_outside_tiles(&rgba, w, h, &tiles, "scenario_balanced");
-        for &gap_x in &[131u32, 257, 383, 509] {
-            assert_transparent_column(&rgba, w, h, gap_x, "scenario_balanced");
+        assert_zero_exterior_outside_tiles(&rgba, w, h, &tiles, "scenario_discrete");
+
+        // All 4 inter-tile 18px air gaps must be 100% pure transparent (alpha == 0).
+        for &gutter_x in &[123u32, 243, 363, 483] {
+            for y in 0..h {
+                let a = rgba[((y * w + gutter_x) * 4 + 3) as usize];
+                assert_eq!(
+                    a, 0,
+                    "inter-tile air gap x={gutter_x}, y={y} must be completely transparent, got alpha={a}"
+                );
+            }
         }
 
-        let inactive_a = rgba[((28 * w + 68) * 4 + 3) as usize];
-        let active_a = rgba[((28 * w + 194) * 4 + 3) as usize];
+        // Active tile (slot 2 = Performans, x=303) is Warm Pearl (#F5F4F0), inactive tiles are dark matte.
+        let inactive_sample = &rgba[((22 * w + 63) * 4) as usize..((22 * w + 63) * 4 + 4) as usize];
+        let active_sample = &rgba[((22 * w + 303) * 4) as usize..((22 * w + 303) * 4 + 4) as usize];
         assert!(
-            (195..=222).contains(&inactive_a),
-            "inactive glass tile alpha out of frosted range: {inactive_a}"
+            inactive_sample[0] < 35 && inactive_sample[3] > 200,
+            "inactive tile should be deep matte charcoal, got {inactive_sample:?}"
         );
         assert!(
-            (215..=238).contains(&active_a),
-            "active glass tile alpha out of frosted range: {active_a}"
-        );
-        assert!(active_a < 240 && inactive_a < 240);
-
-        let top_inactive = (0..h).find(|&y| rgba[((y * w + 68) * 4 + 3) as usize] > 0).unwrap();
-        let top_active = (0..h).find(|&y| rgba[((y * w + 194) * 4 + 3) as usize] > 0).unwrap();
-        assert!(
-            top_active < top_inactive,
-            "active tile should lift above inactive tiles (active_y={top_active}, inactive_y={top_inactive})"
-        );
-
-        let top_rim_l = rgba[((top_active * w + 194) * 4) as usize];
-        let bot_active = (0..h).rev().find(|&y| rgba[((y * w + 194) * 4 + 3) as usize] > 0).unwrap();
-        let bot_rim_l = rgba[((bot_active * w + 194) * 4) as usize];
-        assert!(
-            top_rim_l > bot_rim_l,
-            "top specular bevel rim ({top_rim_l}) should be brighter than bottom rim ({bot_rim_l})"
-        );
-
-        let active_dot_y = (scenario_tile_cy(1.0) + CITRON_DOT_DY).round() as u32;
-        let bal_dot_x = tile_center_x(1.0).round() as u32;
-        let bal_dot_off = ((active_dot_y * w + bal_dot_x) * 4) as usize;
-        assert!(
-            rgba[bal_dot_off] > 180 && rgba[bal_dot_off + 1] > 200 && rgba[bal_dot_off + 2] < 110,
-            "Dengeli active slot must render acid-citron indicator dot beneath label, got rgba=({}, {}, {}, {})",
-            rgba[bal_dot_off],
-            rgba[bal_dot_off + 1],
-            rgba[bal_dot_off + 2],
-            rgba[bal_dot_off + 3]
-        );
-
-        let is_citron = |px: &[u8]| px[3] > 120 && px[0] > 180 && px[1] > 200 && px[2] < 110;
-        for &inactive_slot in &[0usize, 2, 3, 4] {
-            let cx = tile_center_x(inactive_slot as f32) as u32;
-            let citron_count = (80..h)
-                .flat_map(|y| ((cx - 12)..=(cx + 12)).map(move |x| (x, y)))
-                .filter(|&(x, y)| {
-                    let off = ((y * w + x) * 4) as usize;
-                    is_citron(&rgba[off..off + 4])
-                })
-                .count();
-            assert_eq!(citron_count, 0, "inactive slot {inactive_slot} must not contain citron dot");
-        }
-
-        let (_, _, perf_rgba) =
-            render_osd_scenario_frame_rgba(&sample_scenario_state(Scenario::Extreme, 2.0));
-        let perf_dot_x = tile_center_x(2.0).round() as u32;
-        let perf_dot_off = ((active_dot_y * w + perf_dot_x) * 4) as usize;
-        assert!(
-            perf_rgba[perf_dot_off] > 180
-                && perf_rgba[perf_dot_off + 1] > 200
-                && perf_rgba[perf_dot_off + 2] < 110,
-            "Performans active slot must move acid-citron dot beneath Performans, got rgba=({}, {}, {}, {})",
-            perf_rgba[perf_dot_off],
-            perf_rgba[perf_dot_off + 1],
-            perf_rgba[perf_dot_off + 2],
-            perf_rgba[perf_dot_off + 3]
+            active_sample[0] > 235 && active_sample[1] > 235 && active_sample[3] > 240,
+            "active tile should be crisp Warm Pearl, got {active_sample:?}"
         );
     }
 
     #[test]
-    fn inactive_tile_contrast_meets_wcag_aa() {
-        let inactive_bg_over_white = WHITE.lerp(
-            STYLE_SCENARIO_INACTIVE.mid_rgb,
-            (STYLE_SCENARIO_INACTIVE.alpha_top + STYLE_SCENARIO_INACTIVE.alpha_bot) * 0.5,
-        );
-        let inactive_fg_eff = inactive_bg_over_white.lerp(COLOR_INACTIVE_FG, INACTIVE_FG_ALPHA);
-        let l_bg = srgb_luminance(inactive_bg_over_white);
-        let l_inactive = srgb_luminance(inactive_fg_eff);
-        let inactive_ratio = (l_inactive.max(l_bg) + 0.05) / (l_inactive.min(l_bg) + 0.05);
+    fn minimalist_palette_passes_wcag_contrast_over_both_white_and_dark_desktops() {
+        let white_bg = Rgb::new(255.0, 255.0, 255.0);
+        let dark_over_white = white_bg.lerp(COLOR_DARK_TILE, STYLE_INACTIVE_SCENARIO.fill_alpha);
+        let pearl_over_white = white_bg.lerp(COLOR_PEARL_TILE, STYLE_ACTIVE_PEARL.fill_alpha);
+
+        let active_ratio = contrast_ratio(COLOR_DARK_INK, pearl_over_white);
         assert!(
-            inactive_ratio >= 4.5,
-            "inactive tile contrast over #FFFFFF too low: {inactive_ratio:.2}:1"
+            active_ratio >= 15.0,
+            "active dark ink over Warm Pearl must pass WCAG AAA, got {active_ratio:.2}:1"
         );
 
-        let boost_bg_over_white = WHITE.lerp(
-            STYLE_BOOST_STATUS_ON.mid_rgb,
-            (STYLE_BOOST_STATUS_ON.alpha_top + STYLE_BOOST_STATUS_ON.alpha_bot) * 0.5,
-        );
-        let l_boost_bg = srgb_luminance(boost_bg_over_white);
-        let l_boost = srgb_luminance(COLOR_BOOST_ON);
-        let boost_ratio = (l_boost.max(l_boost_bg) + 0.05) / (l_boost.min(l_boost_bg) + 0.05);
+        let muted_ratio = contrast_ratio(COLOR_MUTED_INK, dark_over_white);
         assert!(
-            boost_ratio >= 4.5,
-            "boost coral contrast over #FFFFFF too low: {boost_ratio:.2}:1"
+            muted_ratio >= 4.5,
+            "inactive label contrast over pure white wallpaper too low: {muted_ratio:.2}:1"
+        );
+
+        let coral_on_pearl = contrast_ratio(COLOR_SIGNAL_CORAL, pearl_over_white);
+        assert!(
+            coral_on_pearl >= 4.5,
+            "signal coral snowflake over Warm Pearl must pass WCAG AA: {coral_on_pearl:.2}:1"
         );
     }
 
     #[test]
-    fn boost_and_info_frames_have_exact_dimensions_transparent_edges_and_translucent_hull() {
-        let (bw, bh, boost_on) = render_osd_boost_frame_rgba(&OsdBoostState {
+    fn boost_and_info_frames_render_two_discrete_separated_tiles() {
+        let base_boost = OsdBoostState {
             enabled: true,
             cpu_temp: 78,
             gpu_temp: 42,
@@ -1793,84 +1781,81 @@ mod tests {
             gpu_rpm: 6076,
             source_badge: "Fn+CoolerBoost".to_string(),
             progress: 0.85,
-            anim_age_sec: 0.22,
-            turbine_angle: 1.4,
-        });
+            anim_age_sec: 0.18,
+            turbine_angle: 0.0,
+        };
+        let (bw, bh, boost_on) = render_osd_boost_frame_rgba(&base_boost);
         assert_eq!((bw, bh), (BOOST_OSD_W, BOOST_OSD_H));
-        assert_eq!((bw, bh), (336, 94));
+        assert_eq!((bw, bh), (308, 80));
         assert_all_perimeter_pixels_transparent(&boost_on, bw, bh, "boost_on");
         assert_horizontally_symmetric_margins(&boost_on, bw, bh, "boost_on");
+
         let boost_tiles = [
-            (PAIR_ICON_TILE_CX, PAIR_TILE_CY, PAIR_ICON_TILE_W * 0.5, PAIR_TILE_H * 0.5, PAIR_TILE_R),
-            (BOOST_RIGHT_TILE_CX, PAIR_TILE_CY, BOOST_RIGHT_TILE_W * 0.5, PAIR_TILE_H * 0.5, PAIR_TILE_R),
+            (ICON_TILE_CX, COMPACT_CY, ICON_TILE_HW, COMPACT_HH, COMPACT_R),
+            (BOOST_BODY_CX, COMPACT_CY, BOOST_BODY_HW, COMPACT_HH, COMPACT_R),
         ];
         assert_zero_exterior_outside_tiles(&boost_on, bw, bh, &boost_tiles, "boost_on");
-        assert_transparent_column(&boost_on, bw, bh, 88, "boost_on");
 
-        let boost_icon_a = boost_on[((24 * bw + 47) * 4 + 3) as usize];
-        let boost_status_a = boost_on[((24 * bw + 209) * 4 + 3) as usize];
-        assert!(
-            (215..=238).contains(&boost_icon_a) && (215..=238).contains(&boost_status_a),
-            "boost glass tiles out of frosted range: icon_a={boost_icon_a}, status_a={boost_status_a}"
-        );
-
-        let (_, _, boost_off) = render_osd_boost_frame_rgba(&OsdBoostState {
-            enabled: false,
-            cpu_temp: 52,
-            gpu_temp: 44,
-            cpu_rpm: 2800,
-            gpu_rpm: 2400,
-            source_badge: "Ctrl+Alt+F8".to_string(),
-            progress: 0.60,
-            anim_age_sec: 0.22,
-            turbine_angle: 0.7,
-        });
-        assert_all_perimeter_pixels_transparent(&boost_off, bw, bh, "boost_off");
-        assert_zero_exterior_outside_tiles(&boost_off, bw, bh, &boost_tiles, "boost_off");
-        assert_transparent_column(&boost_off, bw, bh, 88, "boost_off");
-
-        let widths = with_text_rasterizer(|tr| {
-            let title_w = tr
-                .measure("Cooler Boost", FontSpec::new_tenths(FontKind::SansSemiBold, 155))
-                .0;
-            let off_w = tr
-                .measure("Kapalı", FontSpec::new_tenths(FontKind::SansMedium, 140))
-                .0;
-            (title_w, off_w)
-        });
-        if let Some((title_w, off_w)) = widths {
-            let dot_left = BOOST_RIGHT_EDGE_X - off_w - BOOST_STATUS_DOT_GAP - BOOST_STATUS_DOT_R * 2.0;
-            let gap = dot_left - (PAIR_TEXT_X + title_w);
-            assert!(
-                gap >= 10.0,
-                "Cooler Boost title and status dot too close: gap={gap:.1}px (title={title_w:.1}, off={off_w:.1})"
-            );
+        // 14px air gap (x = 75) between left icon tile and right body tile must be 100% transparent.
+        for y in 0..bh {
+            let a = boost_on[((y * bw + 75) * 4 + 3) as usize];
+            assert_eq!(a, 0, "boost 14px air gap at (75, {y}) must have alpha=0, got {a}");
         }
 
+        // Rotating turbine_angle rotates pixels inside the left icon tile without touching the right tile.
+        let mut rotated_boost = base_boost.clone();
+        rotated_boost.turbine_angle = 0.42;
+        let (_, _, boost_rot) = render_osd_boost_frame_rgba(&rotated_boost);
+        let icon_diff = (18u32..62)
+            .flat_map(|y| (18u32..62).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let off = ((y * bw + x) * 4) as usize;
+                boost_on[off..off + 4] != boost_rot[off..off + 4]
+            })
+            .count();
+        assert!(icon_diff > 60, "snowflake must rotate inside left tile (diff={icon_diff})");
+
+        let body_diff = (14u32..66)
+            .flat_map(|y| (84u32..294).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let off = ((y * bw + x) * 4) as usize;
+                boost_on[off..off + 4] != boost_rot[off..off + 4]
+            })
+            .count();
+        assert_eq!(body_diff, 0, "rotating snowflake must not alter right label tile");
+
+        // OFF state check: left icon tile switches from Warm Pearl to dark matte.
+        let (_, _, boost_off) = render_osd_boost_frame_rgba(&OsdBoostState {
+            enabled: false,
+            ..base_boost
+        });
+        assert_zero_exterior_outside_tiles(&boost_off, bw, bh, &boost_tiles, "boost_off");
+        let on_icon_bg = boost_on[((18 * bw + 22) * 4) as usize];
+        let off_icon_bg = boost_off[((18 * bw + 22) * 4) as usize];
+        assert!(on_icon_bg > 230 && off_icon_bg < 35);
+
+        // Info discrete 2-tile check.
         let (iw, ih, info) = render_osd_info_frame_rgba(&OsdInfoState {
             title: "Pil Şarj Sınırı".to_string(),
-            subtitle: "Maksimum şarj %80 · ğüşiöçĞÜŞİÖÇ".to_string(),
-            accent_rgb: (62, 180, 137),
-            source_badge: "AI Kontrol".to_string(),
-            progress: 0.65,
+            subtitle: "Maksimum %80".to_string(),
+            accent_rgb: (84, 194, 138),
+            source_badge: String::new(),
+            progress: 0.5,
             anim_age_sec: 0.14,
         });
         assert_eq!((iw, ih), (INFO_OSD_W, INFO_OSD_H));
-        assert_eq!((iw, ih), (424, 94));
+        assert_eq!((iw, ih), (344, 80));
         assert_all_perimeter_pixels_transparent(&info, iw, ih, "info_osd");
         assert_horizontally_symmetric_margins(&info, iw, ih, "info_osd");
         let info_tiles = [
-            (PAIR_ICON_TILE_CX, PAIR_TILE_CY, PAIR_ICON_TILE_W * 0.5, PAIR_TILE_H * 0.5, PAIR_TILE_R),
-            (INFO_RIGHT_TILE_CX, PAIR_TILE_CY, INFO_RIGHT_TILE_W * 0.5, PAIR_TILE_H * 0.5, PAIR_TILE_R),
+            (ICON_TILE_CX, COMPACT_CY, ICON_TILE_HW, COMPACT_HH, COMPACT_R),
+            (INFO_BODY_CX, COMPACT_CY, INFO_BODY_HW, COMPACT_HH, COMPACT_R),
         ];
         assert_zero_exterior_outside_tiles(&info, iw, ih, &info_tiles, "info_osd");
-        assert_transparent_column(&info, iw, ih, 88, "info_osd");
-
-        let info_a = info[((24 * iw + 253) * 4 + 3) as usize];
-        assert!(
-            (215..=238).contains(&info_a),
-            "info right glass tile out of frosted range: {info_a}"
-        );
+        for y in 0..ih {
+            let a = info[((y * iw + 75) * 4 + 3) as usize];
+            assert_eq!(a, 0, "info 14px air gap at (75, {y}) must have alpha=0, got {a}");
+        }
     }
 
     #[test]
@@ -1886,10 +1871,10 @@ mod tests {
             gpu_temp: 44,
             cpu_rpm: 6100,
             gpu_rpm: 5900,
-            source_badge: "Fn+CoolerBoost".to_string(),
+            source_badge: String::new(),
             progress: 0.75,
             anim_age_sec: 0.18,
-            turbine_angle: 0.0,
+            turbine_angle: 0.55,
         };
         let (_, _, boost_first) = render_osd_boost_frame_rgba(&boost_state);
         let (_, _, boost_cached) = render_osd_boost_frame_rgba(&boost_state);
@@ -1897,9 +1882,9 @@ mod tests {
 
         let info_state = OsdInfoState {
             title: "Pil Şarj Sınırı".to_string(),
-            subtitle: "Maksimum şarj %80".to_string(),
-            accent_rgb: (62, 180, 137),
-            source_badge: "AI Kontrol".to_string(),
+            subtitle: "Maksimum %80".to_string(),
+            accent_rgb: (84, 194, 138),
+            source_badge: String::new(),
             progress: 0.65,
             anim_age_sec: 0.12,
         };
@@ -1926,7 +1911,7 @@ mod tests {
                 180.0,
                 32.0,
                 FontSpec::new_tenths(FontKind::SansSemiBold, 140),
-                COLOR_ACTIVE_FG,
+                COLOR_LIGHT_INK,
                 1.0,
             )
         });

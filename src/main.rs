@@ -264,11 +264,22 @@ fn run_gui(
                         app.window().request_redraw();
                         step.set(current + 1);
                     } else {
-                        if let Err(err) = capture_osd_preview_pngs(&app, &dir) {
-                            *err_slot.borrow_mut() = Some(err);
-                        }
-                        let _ = slint::quit_event_loop();
+                        app.set_active_tab(0);
+                        app.window().set_size(slint::LogicalSize::new(1920.0, 1017.0));
+                        app.window().request_redraw();
+                        step.set(current + 1);
                     }
+                } else if idx == SCREENSHOT_FILES.len() {
+                    let full_path = dir.join("tab_0_genel_1080p.png");
+                    if let Err(err) = capture_window_png(&app, &full_path) {
+                        *err_slot.borrow_mut() = Some(err);
+                    } else {
+                        println!("[screenshot] saved {}", full_path.display());
+                    }
+                    if let Err(err) = capture_osd_preview_pngs(&app, &dir) {
+                        *err_slot.borrow_mut() = Some(err);
+                    }
+                    let _ = slint::quit_event_loop();
                 } else {
                     let _ = slint::quit_event_loop();
                 }
@@ -389,6 +400,39 @@ fn capture_osd_preview_pngs(app: &AppWindow, dir: &Path) -> Result<(), String> {
     fs::write(&bpath, bpng)
         .map_err(|err| format!("OSD boost PNG yazılamadı ({}): {err}", bpath.display()))?;
     println!("[screenshot] saved {}", bpath.display());
+
+    let off_boost_state = crate::osd_vfx::OsdBoostState {
+        enabled: false,
+        cpu_temp,
+        gpu_temp,
+        cpu_rpm,
+        gpu_rpm,
+        source_badge: String::new(),
+        progress: 0.0,
+        anim_age_sec: 0.56,
+        turbine_angle: 0.0,
+    };
+    let (ow, oh, orgba) = crate::osd_vfx::render_osd_boost_frame_rgba(&off_boost_state);
+    let opng = encode_png_rgba(ow, oh, &orgba)?;
+    let opath = dir.join("osd_cooler_boost_off.png");
+    fs::write(&opath, opng)
+        .map_err(|err| format!("OSD kapalı boost PNG yazılamadı ({}): {err}", opath.display()))?;
+    println!("[screenshot] saved {}", opath.display());
+
+    let info_state = crate::osd_vfx::OsdInfoState {
+        title: "Pil Şarj Sınırı".to_string(),
+        subtitle: "Maksimum %80".to_string(),
+        accent_rgb: (84, 194, 138),
+        source_badge: String::new(),
+        progress: 0.26,
+        anim_age_sec: 0.56,
+    };
+    let (iw, ih, irgba) = crate::osd_vfx::render_osd_info_frame_rgba(&info_state);
+    let ipng = encode_png_rgba(iw, ih, &irgba)?;
+    let ipath = dir.join("osd_info.png");
+    fs::write(&ipath, ipng)
+        .map_err(|err| format!("OSD info PNG yazılamadı ({}): {err}", ipath.display()))?;
+    println!("[screenshot] saved {}", ipath.display());
     Ok(())
 }
 

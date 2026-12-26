@@ -1,3 +1,4 @@
+use std::f32::consts::TAU;
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -35,12 +36,15 @@ const OSD_BOTTOM_MARGIN_PX: i32 = 40;
 
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const DISPLAY_DURATION_SEC: f32 = 1.8;
-const ENTER_DURATION_SEC: f32 = 0.16;
-const EXIT_DURATION_SEC: f32 = 0.22;
-const ENTER_SLIDE_PX: f32 = 6.0;
-const EXIT_SLIDE_PX: f32 = 6.0;
+const ENTER_DURATION_SEC: f32 = 0.17;
+const EXIT_DURATION_SEC: f32 = 0.14;
+const ENTER_SLIDE_PX: f32 = 7.0;
+const EXIT_SLIDE_PX: f32 = 5.0;
 
-const SPRING_STIFFNESS_K: f32 = 320.0;
+const BOOST_SPIN_DURATION_SEC: f32 = 0.42;
+const BOOST_SPIN_BURST_RAD: f32 = TAU / 3.0; // 120 deg crystalline detent burst
+
+const SPRING_STIFFNESS_K: f32 = 340.0;
 const SPRING_SUBSTEPS: usize = 4;
 const MAX_FRAME_DT_SEC: f32 = 0.05;
 
@@ -208,6 +212,9 @@ enum ActiveOsd {
         cpu_rpm: u32,
         gpu_rpm: u32,
         source_badge: String,
+        base_angle: f32,
+        turbine_angle: f32,
+        spin_elapsed: f32,
     },
     Info {
         title: String,
@@ -220,7 +227,12 @@ enum ActiveOsd {
 impl ActiveOsd {
     fn is_settled(&self) -> bool {
         match self {
-            Self::Boost { .. } | Self::Info { .. } => true,
+            Self::Info { .. } => true,
+            Self::Boost {
+                enabled,
+                spin_elapsed,
+                ..
+            } => !*enabled || *spin_elapsed >= BOOST_SPIN_DURATION_SEC,
             Self::Scenario {
                 target,
                 spring_pos,
@@ -234,26 +246,42 @@ impl ActiveOsd {
     }
 
     fn advance(&mut self, dt: f32) {
-        if let Self::Scenario {
-            target,
-            spring_pos,
-            spring_vel,
-            ..
-        } = self
-        {
-            let goal = scenario_to_osd_slot(*target) as f32;
-            let damping = 2.0 * SPRING_STIFFNESS_K.sqrt();
-            let sub_dt = dt / SPRING_SUBSTEPS as f32;
-            for _ in 0..SPRING_SUBSTEPS {
-                let accel =
-                    -SPRING_STIFFNESS_K * (*spring_pos - goal) - damping * (*spring_vel);
-                *spring_vel += accel * sub_dt;
-                *spring_pos += *spring_vel * sub_dt;
+        match self {
+            Self::Scenario {
+                target,
+                spring_pos,
+                spring_vel,
+                ..
+            } => {
+                let goal = scenario_to_osd_slot(*target) as f32;
+                let damping = 2.0 * SPRING_STIFFNESS_K.sqrt();
+                let sub_dt = dt / SPRING_SUBSTEPS as f32;
+                for _ in 0..SPRING_SUBSTEPS {
+                    let accel =
+                        -SPRING_STIFFNESS_K * (*spring_pos - goal) - damping * (*spring_vel);
+                    *spring_vel += accel * sub_dt;
+                    *spring_pos += *spring_vel * sub_dt;
+                }
+                if (*spring_pos - goal).abs() < 0.002 && spring_vel.abs() < 0.02 {
+                    *spring_pos = goal;
+                    *spring_vel = 0.0;
+                }
             }
-            if (*spring_pos - goal).abs() < 0.0005 && spring_vel.abs() < 0.001 {
-                *spring_pos = goal;
-                *spring_vel = 0.0;
+            Self::Boost {
+                enabled,
+                base_angle,
+                turbine_angle,
+                spin_elapsed,
+                ..
+            } => {
+                if *enabled && *spin_elapsed < BOOST_SPIN_DURATION_SEC {
+                    *spin_elapsed = (*spin_elapsed + dt.max(0.0)).min(BOOST_SPIN_DURATION_SEC);
+                    let t = (*spin_elapsed / BOOST_SPIN_DURATION_SEC).clamp(0.0, 1.0);
+                    let ease_out = 1.0 - (1.0 - t).powi(4);
+                    *turbine_angle = (*base_angle + BOOST_SPIN_BURST_RAD * ease_out).rem_euclid(TAU);
+                }
             }
+            Self::Info { .. } => {}
         }
     }
 
@@ -292,6 +320,8 @@ impl ActiveOsd {
                 cpu_rpm,
                 gpu_rpm,
                 source_badge,
+                turbine_angle,
+                ..
             } => render_osd_boost_frame_rgba(&OsdBoostState {
                 enabled: *enabled,
                 cpu_temp: *cpu_temp,
@@ -301,7 +331,7 @@ impl ActiveOsd {
                 source_badge: source_badge.clone(),
                 progress,
                 anim_age_sec,
-                turbine_angle: 0.0,
+                turbine_angle: *turbine_angle,
             }),
             Self::Info {
                 title,
@@ -425,7 +455,13 @@ impl OsdRuntime {
                 gpu_rpm,
                 source_badge,
             } => {
+                let prev_angle = match &self.active {
+                    Some(ActiveOsd::Boost { turbine_angle, .. }) => *turbine_angle,
+                    _ => 0.0,
+                };
                 let was_showing_boost = matches!(self.active, Some(ActiveOsd::Boost { .. }));
+                let spin_elapsed = if enabled { 0.0 } else { BOOST_SPIN_DURATION_SEC };
+                let base_angle = if enabled { prev_angle } else { 0.0 };
                 self.active = Some(ActiveOsd::Boost {
                     enabled,
                     cpu_temp,
@@ -433,6 +469,9 @@ impl OsdRuntime {
                     cpu_rpm,
                     gpu_rpm,
                     source_badge,
+                    base_angle,
+                    turbine_angle: base_angle,
+                    spin_elapsed,
                 });
                 self.anim_age_sec = 0.0;
                 self.dismiss_elapsed_sec = 0.0;
@@ -472,7 +511,7 @@ impl OsdRuntime {
 
     fn compute_envelope(&self) -> (f32, i32, f32) {
         let enter_t = (self.enter_elapsed_sec / ENTER_DURATION_SEC).clamp(0.0, 1.0);
-        let enter_ease = 1.0 - (1.0 - enter_t).powi(3);
+        let enter_ease = 1.0 - (1.0 - enter_t).powi(4);
 
         let exit_start = (DISPLAY_DURATION_SEC - EXIT_DURATION_SEC).max(0.0);
         let (exit_alpha, exit_slide) = if self.dismiss_elapsed_sec > exit_start {
@@ -517,7 +556,6 @@ impl LayeredWindow {
             };
             let atom = RegisterClassExW(&wc);
             if atom == 0 {
-                // Class may already be registered in the same process if respawned; continue to CreateWindowExW
                 let last_err = windows::core::Error::from_win32();
                 if last_err.code().0 != 0x8007_0582_u32 as i32 {
                     return Err(format!("RegisterClassExW failed for OSD window: {last_err}"));
@@ -580,7 +618,7 @@ impl LayeredWindow {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
                     biWidth: width as i32,
-                    biHeight: -(height as i32), // top-down BGRA32
+                    biHeight: -(height as i32),
                     biPlanes: 1,
                     biBitCount: 32,
                     biCompression: BI_RGB.0,
@@ -598,12 +636,16 @@ impl LayeredWindow {
                 None,
                 0,
             )
-            .map_err(|err| format!("CreateDIBSection failed for OSD surface ({width}x{height}): {err}"))?;
+            .map_err(|err| {
+                format!("CreateDIBSection failed for OSD surface ({width}x{height}): {err}")
+            })?;
             if bitmap.0.is_null() || raw_bits.is_null() {
                 if !bitmap.0.is_null() {
                     let _ = DeleteObject(bitmap);
                 }
-                return Err(format!("CreateDIBSection returned null buffer ({width}x{height})"));
+                return Err(format!(
+                    "CreateDIBSection returned null buffer ({width}x{height})"
+                ));
             }
 
             let old = SelectObject(self.hdc_mem, bitmap);
@@ -945,4 +987,132 @@ unsafe extern "system" fn osd_wnd_proc(
         return LRESULT(0);
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boost_spin_burst_animates_for_042s_and_settles_to_zero_cpu_hold() {
+        let mut runtime = OsdRuntime::new();
+        assert!(!runtime.apply_command(OsdCommand::ShowCoolerBoost {
+            enabled: true,
+            cpu_temp: 78,
+            gpu_temp: 44,
+            cpu_rpm: 6400,
+            gpu_rpm: 6100,
+            source_badge: "Boost Tuşu".to_string(),
+        }));
+
+        let active = runtime.active.as_mut().expect("boost active");
+        assert!(
+            !active.is_settled(),
+            "enabled Cooler Boost must animate its spin burst before settling"
+        );
+
+        // Advance halfway (0.21s): quartic ease-out 1 - (1 - 0.5)^4 = 0.9375 of 120 deg burst.
+        active.advance(0.21);
+        assert!(!active.is_settled());
+        if let ActiveOsd::Boost { turbine_angle, .. } = active {
+            assert!(
+                *turbine_angle > BOOST_SPIN_BURST_RAD * 0.90
+                    && *turbine_angle < BOOST_SPIN_BURST_RAD,
+                "expected strong quartic ease-out spin angle at t=0.21s, got {turbine_angle:.3}"
+            );
+        } else {
+            panic!("expected ActiveOsd::Boost");
+        }
+
+        // Complete the 0.42s burst and confirm steady-state 0% CPU settle.
+        active.advance(0.22);
+        assert!(
+            active.is_settled(),
+            "Cooler Boost must settle after 0.42s so steady hold uses 0% CPU"
+        );
+        if let ActiveOsd::Boost { turbine_angle, .. } = active {
+            assert!(
+                (*turbine_angle - BOOST_SPIN_BURST_RAD).abs() < 1e-4,
+                "settled spin angle should land at 120 deg (2pi/3), got {turbine_angle:.4}"
+            );
+        }
+
+        // Turning Cooler Boost OFF settles immediately without unnecessary spin frames.
+        assert!(!runtime.apply_command(OsdCommand::ShowCoolerBoost {
+            enabled: false,
+            cpu_temp: 52,
+            gpu_temp: 40,
+            cpu_rpm: 2600,
+            gpu_rpm: 2400,
+            source_badge: "Boost Tuşu".to_string(),
+        }));
+        assert!(runtime.active.as_ref().unwrap().is_settled());
+    }
+
+    #[test]
+    fn envelope_uses_snappy_quartic_enter_017s_and_asymmetric_exit_014s() {
+        assert!((ENTER_DURATION_SEC - 0.17).abs() < 1e-6);
+        assert!((EXIT_DURATION_SEC - 0.14).abs() < 1e-6);
+
+        let mut rt = OsdRuntime::new();
+        rt.enter_elapsed_sec = 0.085; // 50% of 0.17s enter
+        rt.dismiss_elapsed_sec = 0.085;
+        let (alpha_mid_enter, slide_mid_enter, _) = rt.compute_envelope();
+        assert!(
+            alpha_mid_enter > 0.93,
+            "quartic ease-out should reach >93% alpha halfway through enter, got {alpha_mid_enter:.3}"
+        );
+        assert!(slide_mid_enter <= 1);
+
+        // Steady hold window [0.17s .. 1.66s]
+        rt.enter_elapsed_sec = 0.50;
+        rt.dismiss_elapsed_sec = 1.00;
+        let (alpha_hold, slide_hold, _) = rt.compute_envelope();
+        assert!((alpha_hold - 1.0).abs() < 1e-6);
+        assert_eq!(slide_hold, 0);
+
+        // Halfway through 0.14s exit ([1.66s .. 1.80s] -> 1.73s)
+        rt.dismiss_elapsed_sec = DISPLAY_DURATION_SEC - EXIT_DURATION_SEC * 0.5;
+        let (alpha_mid_exit, slide_mid_exit, _) = rt.compute_envelope();
+        assert!((alpha_mid_exit - 0.875).abs() < 0.01);
+        assert!(slide_mid_exit >= 0);
+    }
+
+    #[test]
+    fn scenario_spring_converges_smoothly_across_slots() {
+        let mut rt = OsdRuntime::new();
+        rt.apply_command(OsdCommand::ShowScenario {
+            target: Scenario::Silent,
+            cpu_temp: 60,
+            gpu_temp: 45,
+            cpu_rpm: 3100,
+            gpu_rpm: 2800,
+            cooler_boost: false,
+            source_badge: "Fn+F7".to_string(),
+        });
+        rt.apply_command(OsdCommand::ShowScenario {
+            target: Scenario::User,
+            cpu_temp: 62,
+            gpu_temp: 46,
+            cpu_rpm: 5900,
+            gpu_rpm: 5700,
+            cooler_boost: true,
+            source_badge: "Fn+F7".to_string(),
+        });
+
+        let active = rt.active.as_mut().expect("scenario active");
+        assert!(!active.is_settled());
+        let mut prev_pos = 0.0f32;
+        for _ in 0..45 {
+            active.advance(0.016);
+            if let ActiveOsd::Scenario { spring_pos, .. } = active {
+                assert!(
+                    *spring_pos >= prev_pos - 1e-4 && *spring_pos <= 3.001,
+                    "critically damped spring must not oscillate past target: prev={prev_pos}, cur={spring_pos}"
+                );
+                prev_pos = *spring_pos;
+            }
+        }
+        assert!(active.is_settled());
+    }
 }

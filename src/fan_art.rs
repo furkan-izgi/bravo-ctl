@@ -25,6 +25,9 @@ const BLADE_COUNT: f32 = 7.0;
 const BLADE_SWEEP_RAD: f32 = 0.72;
 const BLADE_SWEEP_EXP: f32 = 1.12;
 const BLADE_TIP_RADIUS: f32 = 106.5;
+const BLADE_AA_FEATHER_MIN: f32 = 0.75;
+const BLADE_AA_FEATHER_MAX: f32 = 1.85;
+const BLADE_BLUR_REF_RPM: f32 = 6000.0;
 const HUB_RADIUS: f32 = 38.0;
 const HUB_RIM_W: f32 = 1.6;
 const HUB_RING_R: f32 = 31.5;
@@ -155,6 +158,10 @@ const HIST_DANGER_DASH_PERIOD: u32 = 22;
 const HIST_DANGER_DASH_ON: u32 = 10;
 const HIST_UNDER_GLOW_HEIGHT: f32 = 42.0;
 const HIST_UNDER_GLOW_ALPHA: f32 = 0.13;
+const HIST_UNCOLLECTED_COLOR: Rgb = Rgb::new(255.0, 255.0, 255.0);
+const HIST_UNCOLLECTED_ALPHA: f32 = 6.0 / 255.0; // #FFFFFF06 subtle pre-data wash
+const HIST_LEADIN_DIVIDER_ALPHA: f32 = 22.0 / 255.0;
+const HIST_LEADIN_GUIDE_ALPHA: f32 = 0.24;
 const HIST_CPU_COLOR: Rgb = Rgb::new(140.0, 200.0, 226.0); // #8CC8E2
 const HIST_GPU_COLOR: Rgb = Rgb::new(226.0, 158.0, 75.0); // #E29E4B
 const HIST_DANGER_COLOR: Rgb = Rgb::new(212.0, 91.0, 82.0); // #D45B52
@@ -508,13 +515,16 @@ impl DualFanAnimator {
         let pixels = buffer.make_mut_slice();
         pixels.copy_from_slice(&self.composited_static);
 
+        let cpu_feather = blade_azimuthal_feather(self.display_cpu_rpm);
+        let gpu_feather = blade_azimuthal_feather(self.display_gpu_rpm);
+
         for p in &self.fan_rings {
-            let angle = if p.is_cpu {
-                self.cpu_angle
+            let (angle, feather) = if p.is_cpu {
+                (self.cpu_angle, cpu_feather)
             } else {
-                self.gpu_angle
+                (self.gpu_angle, gpu_feather)
             };
-            let col = shade_ring_blade_pixel(p, angle);
+            let col = shade_ring_blade_pixel(p, angle, feather);
             pixels[p.buf_idx as usize] = col.to_pixel(255);
         }
 
@@ -524,12 +534,15 @@ impl DualFanAnimator {
 
 /// Generate a 640x260 opaque alabaster-pearl backdrop with soft warm golden-amber
 /// and cool slate-blue atmospheric mists plus deterministic Bayer dithering.
+/// The top strip (v <= 0.035) stays locked to pure #F3F2EE (AMBIENT_BASE) across the
+/// full horizontal span so it meets Windows 11's solid #F3F2EE DWM titlebar seamlessly.
 pub fn generate_editorial_ambient_bg() -> Image {
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(AMBIENT_W, AMBIENT_H);
     let pixels = buffer.make_mut_slice();
 
     for y in 0..AMBIENT_H {
         let v = (y as f32 + 0.5) / AMBIENT_H as f32;
+        let top_fade = smoothstep(0.035, 0.28, v);
         let dv_warm = (v - AMBIENT_WARM_CY) / AMBIENT_WARM_RY;
         let dv_cool = (v - AMBIENT_COOL_CY) / AMBIENT_COOL_RY;
         let bayer_row = (y as usize & 3) * 4;
@@ -543,16 +556,23 @@ pub fn generate_editorial_ambient_bg() -> Image {
             let g_warm = (-(du_warm * du_warm + dv_warm * dv_warm)).exp();
             let g_cool = (-(du_cool * du_cool + dv_cool * dv_cool)).exp();
 
-            let mut col = AMBIENT_BASE.lerp(AMBIENT_WARM, g_warm * AMBIENT_WARM_BLEND);
-            col = col.lerp(AMBIENT_COOL, g_cool * AMBIENT_COOL_BLEND);
+            let mut col =
+                AMBIENT_BASE.lerp(AMBIENT_WARM, g_warm * AMBIENT_WARM_BLEND * top_fade);
+            col = col.lerp(AMBIENT_COOL, g_cool * AMBIENT_COOL_BLEND * top_fade);
 
             let dither = ((BAYER_4X4[bayer_row + (x as usize & 3)] / 15.0) - 0.5)
-                * (2.0 * AMBIENT_DITHER_AMP);
+                * (2.0 * AMBIENT_DITHER_AMP)
+                * top_fade;
             pixels[row_base + x as usize] = col.offset(dither).to_pixel(255);
         }
     }
 
     Image::from_rgba8(buffer)
+}
+
+pub fn blade_azimuthal_feather(rpm: f32) -> f32 {
+    let t = (rpm / BLADE_BLUR_REF_RPM).clamp(0.0, 1.0);
+    BLADE_AA_FEATHER_MIN + (BLADE_AA_FEATHER_MAX - BLADE_AA_FEATHER_MIN) * t
 }
 
 fn rpm_to_visual_rad_per_sec(rpm: f32) -> f32 {
@@ -602,7 +622,7 @@ fn build_fan_ring_pixel(
     }
 }
 
-fn shade_ring_blade_pixel(p: &FanRingPixel, angle: f32) -> Rgb {
+fn shade_ring_blade_pixel(p: &FanRingPixel, angle: f32, edge_feather: f32) -> Rgb {
     let mut col = p.cavity_bg;
 
     if p.tip_mask > 0.0 {
@@ -613,16 +633,19 @@ fn shade_ring_blade_pixel(p: &FanRingPixel, angle: f32) -> Rgb {
             phi
         };
         let d_perp = d_ang * p.r * p.cos_slant;
+        let feather = edge_feather.clamp(BLADE_AA_FEATHER_MIN, BLADE_AA_FEATHER_MAX);
+        let shadow_reach = 7.2 + (feather - BLADE_AA_FEATHER_MIN);
 
-        // Soft cast shadow falling 0..7.2px on the trailing side of each sculpted blade.
+        // Soft cast shadow falling on the trailing side of each sculpted blade,
+        // widening subtly with RPM azimuthal motion blur.
         let trail_dist = -d_perp * p.sweep_sign - p.half_w;
-        if trail_dist > -0.75 && trail_dist < 7.2 {
-            let shadow_falloff = 1.0 - smoothstep(-0.75, 7.2, trail_dist);
+        if trail_dist > -feather && trail_dist < shadow_reach {
+            let shadow_falloff = 1.0 - smoothstep(-feather, shadow_reach, trail_dist);
             col = col.lerp(COLOR_CAST_SHADOW, 0.55 * shadow_falloff * p.tip_mask);
         }
 
         let blade_cov =
-            (1.0 - smoothstep(p.half_w - 0.75, p.half_w + 0.75, d_perp.abs())) * p.tip_mask;
+            (1.0 - smoothstep(p.half_w - feather, p.half_w + feather, d_perp.abs())) * p.tip_mask;
         if blade_cov > 0.0 {
             let camber_t =
                 ((d_perp * p.sweep_sign) / p.half_w.max(1.0) * 0.5 + 0.5).clamp(0.0, 1.0);
@@ -854,18 +877,78 @@ pub fn generate_history_chart_image(
     min_temp: f32,
     max_temp: f32,
 ) -> Image {
+    generate_history_chart_image_timed(cpu_history, gpu_history, None, min_temp, max_temp)
+}
+
+/// Time-axis-accurate variant of `generate_history_chart_image`.
+/// When `x_fractions` (`0.0..=1.0` across `-window .. Şimdi`) is supplied, partial
+/// startup histories plot strictly across their true elapsed slice on the right
+/// (e.g. `12s` of data in a `60s` window spans `[0.80 * HIST_RIGHT_X .. HIST_RIGHT_X]`)
+/// with a quiet `#FFFFFF06` pre-data wash and dashed lead-in guides on the uncollected left.
+pub fn generate_history_chart_image_timed(
+    cpu_history: &[u8],
+    gpu_history: &[u8],
+    x_fractions: Option<&[f32]>,
+    min_temp: f32,
+    max_temp: f32,
+) -> Image {
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(HIST_W, HIST_H);
     if cpu_history.is_empty() && gpu_history.is_empty() {
         return Image::from_rgba8(buffer);
     }
 
     let span = (max_temp - min_temp).max(1.0);
-    let gpu_curve =
-        (gpu_history.len() >= 2).then(|| sample_history_curve(gpu_history, min_temp, span));
-    let cpu_curve =
-        (cpu_history.len() >= 2).then(|| sample_history_curve(cpu_history, min_temp, span));
+    let cpu_xs = resolve_history_xs(cpu_history.len(), x_fractions);
+    let gpu_xs = resolve_history_xs(gpu_history.len(), x_fractions);
+
+    let gpu_curve = (gpu_history.len() >= 2)
+        .then(|| sample_history_curve_at_xs(gpu_history, &gpu_xs, min_temp, span));
+    let cpu_curve = (cpu_history.len() >= 2)
+        .then(|| sample_history_curve_at_xs(cpu_history, &cpu_xs, min_temp, span));
 
     let pixels = buffer.make_mut_slice();
+
+    // Subtle #FFFFFF06 wash + dashed lead-in on the uncollected left portion of the time window.
+    if x_fractions.is_some() {
+        let lead_x = cpu_curve
+            .as_ref()
+            .and_then(|c| c.first().map(|p| p.0))
+            .or_else(|| gpu_curve.as_ref().and_then(|c| c.first().map(|p| p.0)))
+            .unwrap_or(HIST_RIGHT_X);
+
+        if lead_x > 10.0 {
+            draw_uncollected_region(pixels, lead_x);
+            let guide_x_end = (lead_x - 10.0).max(0.0) as u32;
+            if guide_x_end >= 12 {
+                if let Some(first_gpu) = gpu_curve.as_ref().and_then(|c| c.first()) {
+                    draw_dashed_horizontal_line(
+                        pixels,
+                        &DashedLine {
+                            y: first_gpu.1,
+                            x_end: guide_x_end,
+                            period: HIST_DASH_PERIOD,
+                            dash_on: HIST_DASH_ON,
+                            color: HIST_GPU_COLOR,
+                            alpha: HIST_LEADIN_GUIDE_ALPHA,
+                        },
+                    );
+                }
+                if let Some(first_cpu) = cpu_curve.as_ref().and_then(|c| c.first()) {
+                    draw_dashed_horizontal_line(
+                        pixels,
+                        &DashedLine {
+                            y: first_cpu.1,
+                            x_end: guide_x_end,
+                            period: HIST_DASH_PERIOD,
+                            dash_on: HIST_DASH_ON,
+                            color: HIST_CPU_COLOR,
+                            alpha: HIST_LEADIN_GUIDE_ALPHA,
+                        },
+                    );
+                }
+            }
+        }
+    }
 
     if HIST_DANGER_TEMP > min_temp && HIST_DANGER_TEMP < max_temp {
         let y_danger = history_temp_f32_y(HIST_DANGER_TEMP, min_temp, span);
@@ -929,6 +1012,64 @@ pub fn generate_history_chart_image(
     Image::from_rgba8(buffer)
 }
 
+fn resolve_history_xs(len: usize, x_fractions: Option<&[f32]>) -> Vec<f32> {
+    if len == 0 {
+        return Vec::new();
+    }
+    if len == 1 {
+        return vec![HIST_RIGHT_X];
+    }
+
+    if let Some(fracs) = x_fractions {
+        if fracs.len() == len {
+            let mut xs: Vec<f32> = fracs
+                .iter()
+                .map(|&f| f.clamp(0.0, 1.0) * HIST_RIGHT_X)
+                .collect();
+            // Guarantee strictly non-decreasing X coordinates even under sub-millisecond bursts.
+            xs[len - 1] = xs[len - 1].clamp(0.0, HIST_RIGHT_X);
+            for i in (0..len - 1).rev() {
+                let ceiling = (xs[i + 1] - 0.05).max(0.0);
+                if xs[i] > ceiling {
+                    xs[i] = ceiling;
+                }
+            }
+            for i in 1..len {
+                if xs[i] <= xs[i - 1] {
+                    xs[i] = (xs[i - 1] + 0.05).min(HIST_RIGHT_X);
+                }
+            }
+            return xs;
+        }
+    }
+
+    let step = HIST_RIGHT_X / ((len - 1) as f32);
+    (0..len).map(|idx| step * (idx as f32)).collect()
+}
+
+fn draw_uncollected_region(pixels: &mut [Rgba8Pixel], x_boundary: f32) {
+    let x_end = (x_boundary.floor() as i32).clamp(0, HIST_W as i32);
+    for y in 0..(HIST_H as i32) {
+        for x in 0..x_end {
+            blend_pixel(pixels, x, y, HIST_UNCOLLECTED_COLOR, HIST_UNCOLLECTED_ALPHA);
+        }
+    }
+    let divider_x = x_boundary.round() as i32;
+    if divider_x > 2 && divider_x < HIST_W as i32 {
+        for y in 0..(HIST_H as i32) {
+            if ((y as u32) % 14) < 7 {
+                blend_pixel(
+                    pixels,
+                    divider_x,
+                    y,
+                    HIST_UNCOLLECTED_COLOR,
+                    HIST_LEADIN_DIVIDER_ALPHA,
+                );
+            }
+        }
+    }
+}
+
 fn history_temp_f32_y(temp: f32, min_temp: f32, span: f32) -> f32 {
     let norm = ((temp - min_temp) / span).clamp(0.0, 1.0);
     (1.0 - norm) * (HIST_H as f32)
@@ -938,17 +1079,21 @@ fn history_temp_y(temp: u8, min_temp: f32, span: f32) -> f32 {
     history_temp_f32_y(f32::from(temp), min_temp, span)
 }
 
-fn sample_history_curve(values: &[u8], min_temp: f32, span: f32) -> Vec<(f32, f32)> {
+fn sample_history_curve_at_xs(
+    values: &[u8],
+    xs: &[f32],
+    min_temp: f32,
+    span: f32,
+) -> Vec<(f32, f32)> {
     let n = values.len();
-    if n < 2 {
+    if n < 2 || xs.len() != n {
         return Vec::new();
     }
 
-    let step = HIST_RIGHT_X / ((n - 1) as f32);
     let raw: Vec<(f32, f32)> = values
         .iter()
         .enumerate()
-        .map(|(idx, &temp)| (step * (idx as f32), history_temp_y(temp, min_temp, span)))
+        .map(|(idx, &temp)| (xs[idx], history_temp_y(temp, min_temp, span)))
         .collect();
 
     let mut out = Vec::with_capacity((n - 1) * HIST_SUBDIVISIONS + 1);
@@ -971,11 +1116,7 @@ fn sample_history_curve(values: &[u8], min_temp: f32, span: f32) -> Vec<(f32, f3
                 let t = s as f32 / HIST_SUBDIVISIONS as f32;
                 let t2 = t * t;
                 let t3 = t2 * t;
-                let x = 0.5
-                    * ((2.0 * p1.0)
-                        + (-p0.0 + p2.0) * t
-                        + (2.0 * p0.0 - 5.0 * p1.0 + 4.0 * p2.0 - p3.0) * t2
-                        + (-p0.0 + 3.0 * p1.0 - 3.0 * p2.0 + p3.0) * t3);
+                let x = p1.0 + (p2.0 - p1.0) * t;
                 let y = 0.5
                     * ((2.0 * p1.1)
                         + (-p0.1 + p2.1) * t
@@ -1386,6 +1527,15 @@ mod tests {
             (cool_px.r, cool_px.g, cool_px.b)
         );
 
+        // Top row (y == 0) must match Windows 11 DWM #F3F2EE caption byte-for-byte across all X.
+        let expected_top = AMBIENT_BASE.to_pixel(255);
+        for x in 0..AMBIENT_W {
+            assert_eq!(
+                slice[x as usize], expected_top,
+                "top row pixel x={x} must match solid #F3F2EE titlebar without seam"
+            );
+        }
+
         let tl_x = (0.08 * AMBIENT_W as f32) as u32;
         let tl_y = (0.08 * AMBIENT_H as f32) as u32;
         let tl_px = slice[(tl_y * AMBIENT_W + tl_x) as usize];
@@ -1592,5 +1742,52 @@ mod tests {
             changed_blades > 2200,
             "expected spinning blades to shift >2200 pixels, got {changed_blades}"
         );
+    }
+
+    #[test]
+    fn blade_azimuthal_feather_scales_from_075_to_185_with_rpm() {
+        assert!((blade_azimuthal_feather(0.0) - 0.75).abs() < 0.0001);
+        assert!((blade_azimuthal_feather(3000.0) - 1.30).abs() < 0.0001);
+        assert!((blade_azimuthal_feather(6000.0) - 1.85).abs() < 0.0001);
+        assert!((blade_azimuthal_feather(6800.0) - 1.85).abs() < 0.0001);
+    }
+
+    #[test]
+    fn timed_history_chart_plots_partial_window_on_right_with_lead_in() {
+        // 12 seconds of samples in a 60-second window -> [0.80 .. 1.00]
+        let fracs = [0.80_f32, 0.85, 0.90, 0.95, 1.00];
+        let chart = generate_history_chart_image_timed(
+            &[52, 58, 64, 62, 66],
+            &[44, 47, 50, 49, 51],
+            Some(&fracs),
+            25.0,
+            100.0,
+        );
+        let buf = chart.to_rgba8().expect("timed chart rgba8");
+        let slice = buf.as_slice();
+
+        // Left uncollected zone (x < 70% of HIST_RIGHT_X) must have zero opaque stroke pixels,
+        // only subtle #FFFFFF06 wash + faint lead-in dashes.
+        let uncollected_max_x = (0.70 * HIST_RIGHT_X) as u32;
+        for x in 0..uncollected_max_x {
+            let any_opaque = (0..HIST_H).any(|y| slice[(y * HIST_W + x) as usize].a >= 180);
+            assert!(
+                !any_opaque,
+                "uncollected left region column x={x} should not contain opaque curve stroke"
+            );
+        }
+        // Subtle #FFFFFF06 wash is present on the left
+        assert!(slice[(140 * HIST_W + 40) as usize].a >= 5);
+
+        // Right collected zone (0.81 * HIST_RIGHT_X .. 0.99 * HIST_RIGHT_X) must have opaque curve stroke
+        let active_start = (0.81 * HIST_RIGHT_X) as u32;
+        let active_end = (0.99 * HIST_RIGHT_X) as u32;
+        for x in active_start..=active_end {
+            let has_opaque = (0..HIST_H).any(|y| slice[(y * HIST_W + x) as usize].a >= 240);
+            assert!(
+                has_opaque,
+                "collected right region column x={x} missing opaque curve stroke"
+            );
+        }
     }
 }

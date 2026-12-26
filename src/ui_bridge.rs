@@ -1,6 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::fmt::Write;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
 use std::rc::Rc;
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -9,14 +12,17 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Datelike, Local, NaiveDateTime, Timelike};
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::analytics;
-use crate::controller::BravoController;
+use crate::controller::{self, BravoController};
 use crate::fan_art::DualFanAnimator;
 use crate::ipc::current_ipc_pipe_name;
 use crate::mcp::{self, McpUiNotify};
-use crate::model::{AuditEntry, CurvePoints, CustomProfile, FanMode, Scenario, TelemetrySnapshot};
+use crate::model::{
+    AuditEntry, CurvePoints, CustomProfile, FanMode, Scenario, TelemetrySample, TelemetrySnapshot,
+};
 use crate::osd_vfx;
 use crate::osd_win::OsdController;
 use crate::system_win::{self, SystemEvent};
@@ -52,10 +58,14 @@ const CHART_MAX_POINTS: usize = 120;
 const PASSIVE_OSD_SUPPRESS_MS: u64 = 2500;
 const MCP_ACTIVE_TTL_SECS: u64 = 15;
 const ANALYSIS_REFRESH_EVERY_TICKS: u64 = 5;
+const LIVE_ANALYSIS_WARMUP_SAMPLES: usize = 20;
+const MAX_SAFE_SESSION_ID_LEN: usize = 160;
+const CREATE_NO_WINDOW_FLAG: u32 = 0x0800_0000;
 const TOAST_AUTO_DISMISS_INFO_MS: u64 = 4_000;
 const TOAST_AUTO_DISMISS_ALERT_MS: u64 = 10_000;
 const TOAST_COPY_EXTEND_MS: u64 = 2_500;
 const TOAST_COPY_FEEDBACK_MS: u64 = 1_800;
+const TOAST_HOVER_RESUME_MIN_MS: u64 = 1_800;
 
 pub type TrayHolder = Rc<RefCell<Option<TrayManager>>>;
 
@@ -85,9 +95,28 @@ struct DraftState {
     chart_window_idx: i32,
     poll_tick: u64,
     mcp_active_until: Option<Instant>,
+    inspected_session_id: String,
     was_active_console: bool,
     was_visible_unminimized: bool,
     last_rendered_tab: i32,
+}
+
+struct ToastState {
+    seq: u64,
+    hovered: bool,
+    deadline: Option<Instant>,
+    paused_remaining_ms: u64,
+}
+
+impl ToastState {
+    const fn new() -> Self {
+        Self {
+            seq: 0,
+            hovered: false,
+            deadline: None,
+            paused_remaining_ms: 0,
+        }
+    }
 }
 
 struct TrayUiSlot {
@@ -99,7 +128,7 @@ struct TrayUiSlot {
 
 thread_local! {
     static TRAY_UI_SLOT: RefCell<Option<TrayUiSlot>> = const { RefCell::new(None) };
-    static TOAST_SEQ: Cell<u64> = const { Cell::new(0) };
+    static TOAST_STATE: RefCell<ToastState> = const { RefCell::new(ToastState::new()) };
     static TOAST_DISMISS_TIMER: RefCell<Timer> = RefCell::new(Timer::default());
     static TOAST_COPY_TIMER: RefCell<Timer> = RefCell::new(Timer::default());
 }
@@ -112,6 +141,7 @@ pub struct SharedState {
     hotkeys_enabled: Arc<AtomicBool>,
     osd_enabled: Arc<AtomicBool>,
     fan_animation_enabled: Arc<AtomicBool>,
+    screenshot_mode: AtomicBool,
     watcher_hwnd_raw: Mutex<Option<Arc<AtomicUsize>>>,
 }
 
@@ -163,6 +193,7 @@ impl SharedState {
                 chart_window_idx: 0,
                 poll_tick: 0,
                 mcp_active_until: None,
+                inspected_session_id: String::new(),
                 was_active_console: true,
                 was_visible_unminimized: false,
                 last_rendered_tab: -1,
@@ -170,6 +201,7 @@ impl SharedState {
             hotkeys_enabled: hotkeys_flag,
             osd_enabled: osd_flag,
             fan_animation_enabled: fan_anim_flag,
+            screenshot_mode: AtomicBool::new(false),
             watcher_hwnd_raw: Mutex::new(None),
         })
     }
@@ -465,7 +497,10 @@ pub fn wire_ui(
     tray_holder: TrayHolder,
     is_screenshot_mode: bool,
 ) -> UiTimers {
-    sync_preferences_to_ui(ui, &shared);
+    shared
+        .screenshot_mode
+        .store(is_screenshot_mode, Ordering::Release);
+    sync_preferences_to_ui(ui, &shared, is_screenshot_mode);
     sync_driver_status_to_ui(ui);
 
     if !is_screenshot_mode {
@@ -487,6 +522,7 @@ pub fn wire_ui(
     wire_curve_and_profile_callbacks(ui, &shared, &tray_holder);
     wire_system_callbacks(ui, &shared, &tray_holder);
     wire_ai_and_osd_callbacks(ui, &shared, &tray_holder, &animator);
+    wire_diagnostics_callbacks(ui, &shared);
     wire_toast_callbacks(ui);
 
     refresh_telemetry(ui, &shared, &tray_holder);
@@ -651,8 +687,25 @@ fn wire_hardware_callbacks(
         let tray = Rc::clone(tray_holder);
         ui.on_set_battery_limit(move |pct| {
             let Some(app) = ui_weak.upgrade() else { return };
-            let clamped = pct.clamp(50, 100) as u8;
-            let res = lock_ctrl(&shared).set_battery_limit(clamped);
+            let prev_ui_limit = app.get_battery_limit().clamp(50, 100) as u8;
+            let (clamped, res) = {
+                let mut ctrl = lock_ctrl(&shared);
+                let target = if pct <= 0 {
+                    ctrl.store.effective_custom_battery_limit()
+                } else {
+                    pct.clamp(50, 100) as u8
+                };
+                if target == 100 && (50..=99).contains(&prev_ui_limit) {
+                    let persist = !ctrl.is_dry_run();
+                    let _ = ctrl.store.record_battery_limit(prev_ui_limit, persist);
+                }
+                let r = ctrl.set_battery_limit(target);
+                if r.is_ok() && (50..=99).contains(&target) {
+                    let persist = !ctrl.is_dry_run();
+                    let _ = ctrl.store.record_battery_limit(target, persist);
+                }
+                (target, r)
+            };
             finish_action(&app, &shared, &tray, res, &format!("Pil şarj sınırı: %{clamped}"));
         });
     }
@@ -665,9 +718,9 @@ fn wire_hardware_callbacks(
             let Some(app) = ui_weak.upgrade() else { return };
             let res = lock_ctrl(&shared).set_low_latency(enabled);
             let label = if enabled {
-                "Low-Latency aktif (CPU Idle kapatıldı)"
+                "Düşük Gecikme aktif (CPU Idle kapatıldı)"
             } else {
-                "Low-Latency kapalı (CPU Idle normale döndü)"
+                "Düşük Gecikme kapalı (CPU Idle normale döndü)"
             };
             finish_action(&app, &shared, &tray, res, label);
         });
@@ -862,16 +915,43 @@ fn wire_curve_and_profile_callbacks(
         let tray = Rc::clone(tray_holder);
         ui.on_apply_custom_profile(move |id| {
             let Some(app) = ui_weak.upgrade() else { return };
-            let res = lock_ctrl(&shared).apply_custom_profile(id.as_str());
-            if res.is_ok() {
-                if let Ok((cpu, gpu)) = lock_ctrl(&shared).read_curves() {
-                    let mut draft = lock_draft(&shared);
-                    draft.cpu_curve = cpu;
-                    draft.gpu_curve = gpu;
-                    draft.curve_dirty = false;
-                }
+            let (display_name, res, curves_opt) = {
+                let mut ctrl = lock_ctrl(&shared);
+                let found = ctrl
+                    .store
+                    .find_profile_by_name_or_id(id.as_str())
+                    .cloned();
+                let label = found
+                    .as_ref()
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| id.to_string());
+                let r = ctrl.apply_custom_profile(id.as_str());
+                let curves = if r.is_ok() {
+                    if ctrl.is_dry_run() {
+                        if let Some(ref p) = found {
+                            ctrl.store.config.active_profile_id = Some(p.id.clone());
+                        }
+                    }
+                    ctrl.read_curves().ok()
+                } else {
+                    None
+                };
+                (label, r, curves)
+            };
+            if let Some((cpu, gpu)) = curves_opt {
+                let mut draft = lock_draft(&shared);
+                draft.cpu_curve = cpu;
+                draft.gpu_curve = gpu;
+                draft.curve_dirty = false;
+                app.set_curve_dirty(false);
             }
-            finish_action(&app, &shared, &tray, res, &format!("Profil uygulandı: {id}"));
+            finish_action(
+                &app,
+                &shared,
+                &tray,
+                res,
+                &format!("Profil uygulandı: {display_name}"),
+            );
         });
     }
 
@@ -890,14 +970,45 @@ fn wire_curve_and_profile_callbacks(
                 let draft = lock_draft(&shared);
                 (draft.cpu_curve, draft.gpu_curve)
             };
-            let res = lock_ctrl(&shared)
-                .save_custom_profile(trimmed, cpu, gpu)
-                .map(|_| ());
-            if res.is_ok() {
-                app.set_profile_name_draft(SharedString::new());
-                sync_profiles_to_ui(&app, &shared);
+            let save_and_apply = {
+                let mut ctrl = lock_ctrl(&shared);
+                match ctrl.save_custom_profile(trimmed, cpu, gpu) {
+                    Ok(saved) => match ctrl.apply_custom_profile(&saved.id) {
+                        Ok(()) => {
+                            if ctrl.is_dry_run() {
+                                ctrl.store.config.active_profile_id = Some(saved.id.clone());
+                            }
+                            Ok(saved)
+                        }
+                        Err(err) => Err(err),
+                    },
+                    Err(err) => Err(err),
+                }
+            };
+            match save_and_apply {
+                Ok(saved) => {
+                    {
+                        let mut draft = lock_draft(&shared);
+                        draft.cpu_curve = saved.cpu_curve;
+                        draft.gpu_curve = saved.gpu_curve;
+                        draft.curve_dirty = false;
+                    }
+                    app.set_curve_dirty(false);
+                    app.set_profile_name_draft(SharedString::new());
+                    sync_profiles_to_ui(&app, &shared);
+                    finish_action(
+                        &app,
+                        &shared,
+                        &tray,
+                        Ok(()),
+                        &format!("Profil kaydedildi ve EC'ye uygulandı: {}", saved.name),
+                    );
+                }
+                Err(err) => {
+                    sync_profiles_to_ui(&app, &shared);
+                    finish_action(&app, &shared, &tray, Err(err), "");
+                }
             }
-            finish_action(&app, &shared, &tray, res, &format!("Profil kaydedildi: {trimmed}"));
         });
     }
 
@@ -1152,11 +1263,14 @@ fn wire_ai_and_osd_callbacks(
         ui.on_start_recording(move |duration_sec| {
             let Some(app) = ui_weak.upgrade() else { return };
             let dur = duration_sec.max(0) as u64;
-            match shared.store.start_recording(dur, 1000, None) {
+            let scenario_label = ui_index_to_scenario(app.get_active_scenario()).label_tr();
+            let dur_label = format_duration_tr(dur);
+            let auto_label = format!("{scenario_label} · {dur_label}");
+            match shared.store.start_recording(dur, 1000, Some(auto_label)) {
                 Ok(meta) => {
                     set_banner(
                         &app,
-                        &format!("Telemetri kaydı başlatıldı: {} ({} sn)", meta.label, meta.duration_sec),
+                        &format!("Telemetri kaydı başlatıldı: {}", meta.label),
                         false,
                         false,
                     );
@@ -1255,6 +1369,25 @@ fn wire_ai_and_osd_callbacks(
 
     {
         let ui_weak = ui.as_weak();
+        ui.on_copy_mcp_command(move || {
+            let Some(app) = ui_weak.upgrade() else { return };
+            let current = app.get_mcp_exe_command().to_string();
+            let cmd = if current.trim().is_empty() || current == "bravo-ctl.exe mcp" {
+                std::env::current_exe()
+                    .map(|p| format_mcp_exe_command(&p))
+                    .unwrap_or(current)
+            } else {
+                current
+            };
+            match system_win::copy_text_to_clipboard(&cmd) {
+                Ok(()) => set_banner(&app, "MCP komutu panoya kopyalandı", false, false),
+                Err(err) => set_banner(&app, &format!("Panoya kopyalanamadı: {err}"), true, false),
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
         ui.on_install_antigravity_mcp(move || {
             let Some(app) = ui_weak.upgrade() else { return };
             let exe = match std::env::current_exe() {
@@ -1275,9 +1408,233 @@ fn wire_ai_and_osd_callbacks(
             }
         });
     }
+
+    {
+        let ui_weak = ui.as_weak();
+        let shared = Arc::clone(shared);
+        ui.on_select_session(move |session_id| {
+            let Some(app) = ui_weak.upgrade() else { return };
+            let trimmed = session_id.trim();
+            if trimmed.is_empty() {
+                lock_draft(&shared).inspected_session_id.clear();
+                app.set_inspected_session_id(SharedString::new());
+                refresh_chart_from_ring(&app, &shared);
+                sync_ai_panel(&app, &shared, true);
+                set_banner(&app, "Canlı halka tampon analizine dönüldü", false, false);
+                return;
+            }
+            match shared.store.load_session_samples(trimmed) {
+                Ok((meta, _samples)) => {
+                    lock_draft(&shared).inspected_session_id = meta.session_id.clone();
+                    app.set_inspected_session_id(meta.session_id.into());
+                    refresh_chart_from_ring(&app, &shared);
+                    sync_ai_panel(&app, &shared, true);
+                    set_banner(
+                        &app,
+                        &format!("Oturum inceleniyor: {} ({} örnek)", meta.label, meta.sample_count),
+                        false,
+                        false,
+                    );
+                }
+                Err(err) => {
+                    set_banner(&app, &format!("Oturum yüklenemedi: {err}"), true, false);
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let shared = Arc::clone(shared);
+        ui.on_delete_session(move |session_id| {
+            let Some(app) = ui_weak.upgrade() else { return };
+            let trimmed = session_id.trim();
+            if !is_safe_session_id(trimmed) {
+                set_banner(&app, "Geçersiz oturum kimliği", true, false);
+                return;
+            }
+            if let Some(active) = shared.store.active_recording() {
+                if active.session_id == trimmed {
+                    set_banner(
+                        &app,
+                        "Aktif kayıt oturumu silinemez — önce kaydı durdurun",
+                        false,
+                        true,
+                    );
+                    return;
+                }
+            }
+
+            let base_dir = shared
+                .store
+                .list_sessions()
+                .ok()
+                .and_then(|list| {
+                    list.into_iter()
+                        .find(|s| s.session_id == trimmed)
+                        .and_then(|s| Path::new(&s.file_path).parent().map(Path::to_path_buf))
+                })
+                .unwrap_or_else(telemetry_store::sessions_dir);
+
+            let jsonl_path = base_dir.join(format!("{trimmed}.jsonl"));
+            let meta_path = base_dir.join(format!("{trimmed}.meta.json"));
+            let mut removed_any = false;
+
+            for target in [&jsonl_path, &meta_path] {
+                match fs::remove_file(target) {
+                    Ok(()) => removed_any = true,
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(err) => {
+                        set_banner(
+                            &app,
+                            &format!("Oturum dosyası silinemedi ({}): {err}", target.display()),
+                            true,
+                            false,
+                        );
+                        return;
+                    }
+                }
+            }
+
+            let was_inspected = {
+                let mut draft = lock_draft(&shared);
+                if draft.inspected_session_id == trimmed {
+                    draft.inspected_session_id.clear();
+                    true
+                } else {
+                    false
+                }
+            };
+            if was_inspected || app.get_inspected_session_id().as_str() == trimmed {
+                app.set_inspected_session_id(SharedString::new());
+            }
+
+            refresh_chart_from_ring(&app, &shared);
+            sync_ai_panel(&app, &shared, true);
+            if removed_any {
+                set_banner(&app, "Kayıt oturumu silindi", false, false);
+            } else {
+                set_banner(&app, "Oturum dosyaları zaten kaldırılmış", false, true);
+            }
+        });
+    }
+}
+
+fn wire_diagnostics_callbacks(ui: &AppWindow, shared: &Arc<SharedState>) {
+    {
+        let ui_weak = ui.as_weak();
+        let shared = Arc::clone(shared);
+        ui.on_copy_ec_dump(move || {
+            let Some(app) = ui_weak.upgrade() else { return };
+            let dump_res = lock_ctrl(&shared).snapshot().map(|s| s.raw_ec);
+            match dump_res {
+                Ok(Some(raw)) if !raw.is_empty() => {
+                    let formatted = controller::format_hex_dump(&raw);
+                    match system_win::copy_text_to_clipboard(&formatted) {
+                        Ok(()) => set_banner(
+                            &app,
+                            "256-bayt EC RAM dökümü panoya kopyalandı",
+                            false,
+                            false,
+                        ),
+                        Err(err) => {
+                            set_banner(&app, &format!("Panoya kopyalanamadı: {err}"), true, false)
+                        }
+                    }
+                }
+                Ok(_) => set_banner(&app, "EC RAM dökümü mevcut değil", false, true),
+                Err(err) => set_banner(&app, &format!("EC RAM okunamadı: {err}"), true, false),
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let shared = Arc::clone(shared);
+        ui.on_copy_audit_log(move || {
+            let Some(app) = ui_weak.upgrade() else { return };
+            let entries = lock_ctrl(&shared).audit_log();
+            let formatted = format_audit_log_clipboard(&entries);
+            match system_win::copy_text_to_clipboard(&formatted) {
+                Ok(()) => set_banner(
+                    &app,
+                    "Donanım yazma günlüğü panoya kopyalandı",
+                    false,
+                    false,
+                ),
+                Err(err) => set_banner(&app, &format!("Panoya kopyalanamadı: {err}"), true, false),
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let shared = Arc::clone(shared);
+        ui.on_restart_as_admin(move || {
+            let Some(app) = ui_weak.upgrade() else { return };
+            let is_dry_run = lock_ctrl(&shared).is_dry_run();
+            match spawn_elevated_relaunch(is_dry_run) {
+                Ok(()) => {
+                    let _ = slint::quit_event_loop();
+                }
+                Err(err) => {
+                    set_banner(
+                        &app,
+                        &format!("Yönetici olarak yeniden başlatılamadı: {err}"),
+                        true,
+                        false,
+                    );
+                }
+            }
+        });
+    }
 }
 
 fn wire_toast_callbacks(ui: &AppWindow) {
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_set_toast_hovered(move |hovered| {
+            let Some(app) = ui_weak.upgrade() else { return };
+            if !app.get_status_visible() {
+                TOAST_STATE.with(|cell| cell.borrow_mut().hovered = hovered);
+                if hovered {
+                    TOAST_DISMISS_TIMER.with(|cell| cell.borrow().stop());
+                }
+                return;
+            }
+
+            let resume_opt = TOAST_STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                if st.hovered == hovered {
+                    return None;
+                }
+                st.hovered = hovered;
+                if hovered {
+                    let rem = st
+                        .deadline
+                        .map(|dl| dl.saturating_duration_since(Instant::now()).as_millis() as u64)
+                        .unwrap_or(st.paused_remaining_ms);
+                    st.paused_remaining_ms = compute_hover_resume_ms(rem);
+                    st.deadline = None;
+                    Some((st.seq, 0u64))
+                } else {
+                    let resume_ms = compute_hover_resume_ms(st.paused_remaining_ms);
+                    st.paused_remaining_ms = resume_ms;
+                    st.deadline = Some(Instant::now() + Duration::from_millis(resume_ms));
+                    Some((st.seq, resume_ms))
+                }
+            });
+
+            if let Some((seq, resume_ms)) = resume_opt {
+                if hovered {
+                    TOAST_DISMISS_TIMER.with(|cell| cell.borrow().stop());
+                } else {
+                    schedule_toast_dismiss_timer(app.as_weak(), seq, resume_ms);
+                }
+            }
+        });
+    }
+
     {
         let ui_weak = ui.as_weak();
         ui.on_copy_status_message(move || {
@@ -1289,28 +1646,39 @@ fn wire_toast_callbacks(ui: &AppWindow) {
             match system_win::copy_text_to_clipboard(&text) {
                 Ok(()) => {
                     app.set_status_copied(true);
-                    let seq = TOAST_SEQ.with(|c| c.get());
-                    let dismiss_weak = app.as_weak();
-                    TOAST_DISMISS_TIMER.with(|cell| {
-                        cell.borrow().start(
-                            TimerMode::SingleShot,
-                            Duration::from_millis(TOAST_COPY_EXTEND_MS),
-                            move || {
-                                if TOAST_SEQ.with(|c| c.get()) == seq {
-                                    if let Some(target) = dismiss_weak.upgrade() {
-                                        target.set_status_visible(false);
-                                    }
-                                }
-                            },
-                        );
+                    let (seq, schedule_ms_opt) = TOAST_STATE.with(|cell| {
+                        let mut st = cell.borrow_mut();
+                        if st.hovered {
+                            st.paused_remaining_ms =
+                                compute_copy_dismiss_ms(st.paused_remaining_ms);
+                            (st.seq, None)
+                        } else {
+                            let rem = st
+                                .deadline
+                                .map(|dl| {
+                                    dl.saturating_duration_since(Instant::now()).as_millis() as u64
+                                })
+                                .unwrap_or(0);
+                            let next_ms = compute_copy_dismiss_ms(rem);
+                            st.paused_remaining_ms = next_ms;
+                            st.deadline = Some(Instant::now() + Duration::from_millis(next_ms));
+                            (st.seq, Some(next_ms))
+                        }
                     });
+
+                    if let Some(next_ms) = schedule_ms_opt {
+                        schedule_toast_dismiss_timer(app.as_weak(), seq, next_ms);
+                    }
+
                     let copy_weak = app.as_weak();
                     TOAST_COPY_TIMER.with(|cell| {
                         cell.borrow().start(
                             TimerMode::SingleShot,
                             Duration::from_millis(TOAST_COPY_FEEDBACK_MS),
                             move || {
-                                if TOAST_SEQ.with(|c| c.get()) == seq {
+                                let matches_seq =
+                                    TOAST_STATE.with(|c| c.borrow().seq == seq);
+                                if matches_seq {
                                     if let Some(target) = copy_weak.upgrade() {
                                         target.set_status_copied(false);
                                     }
@@ -1329,7 +1697,13 @@ fn wire_toast_callbacks(ui: &AppWindow) {
     {
         let ui_weak = ui.as_weak();
         ui.on_dismiss_status_message(move || {
-            TOAST_SEQ.with(|c| c.set(c.get().wrapping_add(1)));
+            TOAST_STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                st.seq = st.seq.wrapping_add(1);
+                st.hovered = false;
+                st.deadline = None;
+                st.paused_remaining_ms = 0;
+            });
             TOAST_COPY_TIMER.with(|cell| cell.borrow().stop());
             TOAST_DISMISS_TIMER.with(|cell| cell.borrow().stop());
             if let Some(app) = ui_weak.upgrade() {
@@ -1501,6 +1875,7 @@ pub fn handle_tray_action(
     tray_holder: &TrayHolder,
     action: TrayAction,
 ) {
+    let is_background = !ui.window().is_visible() || ui.window().is_minimized();
     match action {
         TrayAction::ToggleWindow => {
             if ui.window().is_visible() && !ui.window().is_minimized() {
@@ -1511,49 +1886,125 @@ pub fn handle_tray_action(
                 show_and_focus_window(ui, shared, tray_holder);
             }
         }
-        TrayAction::SetScenarioExtreme => {
-            let res = lock_ctrl(shared).set_scenario(Scenario::Extreme);
-            finish_action(ui, shared, tray_holder, res, "Senaryo: Ekstrem");
-        }
-        TrayAction::SetScenarioBalanced => {
-            let res = lock_ctrl(shared).set_scenario(Scenario::Balanced);
-            finish_action(ui, shared, tray_holder, res, "Senaryo: Dengeli");
-        }
-        TrayAction::SetScenarioSilent => {
-            let res = lock_ctrl(shared).set_scenario(Scenario::Silent);
-            finish_action(ui, shared, tray_holder, res, "Senaryo: Sessiz");
-        }
-        TrayAction::SetScenarioSuperBattery => {
-            let res = lock_ctrl(shared).set_scenario(Scenario::SuperBattery);
-            finish_action(ui, shared, tray_holder, res, "Senaryo: Süper Pil");
-        }
-        TrayAction::SetScenarioUser => {
-            let res = lock_ctrl(shared).set_scenario(Scenario::User);
-            finish_action(ui, shared, tray_holder, res, "Senaryo: Kullanıcı");
+        TrayAction::SetScenarioExtreme
+        | TrayAction::SetScenarioBalanced
+        | TrayAction::SetScenarioSilent
+        | TrayAction::SetScenarioSuperBattery
+        | TrayAction::SetScenarioUser => {
+            let target = match action {
+                TrayAction::SetScenarioExtreme => Scenario::Extreme,
+                TrayAction::SetScenarioBalanced => Scenario::Balanced,
+                TrayAction::SetScenarioSilent => Scenario::Silent,
+                TrayAction::SetScenarioSuperBattery => Scenario::SuperBattery,
+                TrayAction::SetScenarioUser => Scenario::User,
+                _ => Scenario::Balanced,
+            };
+            let res = lock_ctrl(shared).set_scenario(target);
+            let err_opt = res.as_ref().err().map(ToString::to_string);
+            finish_action(
+                ui,
+                shared,
+                tray_holder,
+                res,
+                &format!("Senaryo: {}", target.label_tr()),
+            );
+            if is_background {
+                if let Some(err_msg) = err_opt {
+                    show_info_osd(shared, "Senaryo Engellendi", &err_msg, (232, 116, 106), "Tepsi");
+                } else {
+                    show_scenario_osd(
+                        shared,
+                        target,
+                        ui.get_cpu_temp().clamp(0, 120) as u8,
+                        ui.get_gpu_temp().clamp(0, 120) as u8,
+                        ui.get_cpu_rpm().max(0) as u32,
+                        ui.get_gpu_rpm().max(0) as u32,
+                        ui.get_cooler_boost(),
+                        "Tepsi",
+                    );
+                }
+            }
         }
         TrayAction::ToggleCoolerBoost => {
             let next = !ui.get_cooler_boost();
             let res = lock_ctrl(shared).set_cooler_boost(next);
+            let err_opt = res.as_ref().err().map(ToString::to_string);
             let msg = if next {
                 "Cooler Boost açıldı"
             } else {
                 "Cooler Boost kapatıldı"
             };
             finish_action(ui, shared, tray_holder, res, msg);
+            if is_background {
+                if let Some(err_msg) = err_opt {
+                    show_info_osd(
+                        shared,
+                        "Cooler Boost Koruması",
+                        &err_msg,
+                        (232, 116, 106),
+                        "Tepsi",
+                    );
+                } else {
+                    show_boost_osd(
+                        shared,
+                        ui.get_cooler_boost(),
+                        ui.get_cpu_temp().clamp(0, 120) as u8,
+                        ui.get_gpu_temp().clamp(0, 120) as u8,
+                        ui.get_cpu_rpm().max(0) as u32,
+                        ui.get_gpu_rpm().max(0) as u32,
+                        "Tepsi",
+                    );
+                }
+            }
         }
         TrayAction::ToggleLowLatency => {
             let next = !ui.get_low_latency();
             let res = lock_ctrl(shared).set_low_latency(next);
+            let err_opt = res.as_ref().err().map(ToString::to_string);
             let msg = if next {
-                "Low-Latency açıldı"
+                "Düşük Gecikme açıldı"
             } else {
-                "Low-Latency kapatıldı"
+                "Düşük Gecikme kapatıldı"
             };
             finish_action(ui, shared, tray_holder, res, msg);
+            if is_background {
+                if let Some(err_msg) = err_opt {
+                    show_info_osd(shared, "Düşük Gecikme", &err_msg, (232, 116, 106), "Tepsi");
+                } else {
+                    let sub = if next {
+                        "Açık — CPU Idle kapatıldı"
+                    } else {
+                        "Kapalı — CPU Idle etkin"
+                    };
+                    let accent = if next { (84, 194, 138) } else { (196, 202, 214) };
+                    show_info_osd(shared, "Düşük Gecikme", sub, accent, "Tepsi");
+                }
+            }
         }
         TrayAction::SetBatteryLimit(pct) => {
-            let res = lock_ctrl(shared).set_battery_limit(pct);
+            let res = {
+                let mut ctrl = lock_ctrl(shared);
+                let r = ctrl.set_battery_limit(pct);
+                if r.is_ok() && (50..=99).contains(&pct) {
+                    let persist = !ctrl.is_dry_run();
+                    let _ = ctrl.store.record_battery_limit(pct, persist);
+                }
+                r
+            };
+            let err_opt = res.as_ref().err().map(ToString::to_string);
             finish_action(ui, shared, tray_holder, res, &format!("Pil şarj sınırı: %{pct}"));
+            if is_background {
+                if let Some(err_msg) = err_opt {
+                    show_info_osd(shared, "Pil Limiti", &err_msg, (232, 116, 106), "Tepsi");
+                } else {
+                    let sub = if pct < 100 {
+                        format!("Maksimum şarj sınırı %{pct} (koruma etkin)")
+                    } else {
+                        "Tam şarj modu (%100)".to_string()
+                    };
+                    show_info_osd(shared, "Pil Limiti", &sub, (181, 196, 82), "Tepsi");
+                }
+            }
         }
         TrayAction::Quit => {
             if let Err(err) = slint::quit_event_loop() {
@@ -1953,6 +2404,7 @@ fn refresh_telemetry_inner(
         ui.set_gpu_temp(i32::from(snap.gpu_temp_c));
         ui.set_gpu_duty(i32::from(snap.gpu_duty_pct));
         ui.set_gpu_rpm(snap.gpu_rpm as i32);
+        ui.set_battery_limit(i32::from(snap.battery_limit_pct));
         ui.set_webcam_enabled(snap.webcam_enabled);
     }
 
@@ -1964,7 +2416,12 @@ fn refresh_telemetry_inner(
             snap.gpu_rpm,
             snap.scenario.label_tr(),
         );
-        tray.update_checks(snap.cooler_boost, low_latency_state);
+        tray.update_checks(
+            snap.scenario,
+            snap.cooler_boost,
+            low_latency_state,
+            snap.battery_limit_pct,
+        );
     }
 }
 
@@ -1977,16 +2434,60 @@ fn chart_window_seconds(idx: i32) -> u64 {
     }
 }
 
+pub fn compute_sample_x_fractions(samples: &[TelemetrySample], window_secs: u64) -> Vec<f32> {
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    if samples.len() == 1 {
+        return vec![1.0];
+    }
+    let window_ms = (window_secs.max(1) as f64) * 1000.0;
+    let newest_ms = samples
+        .iter()
+        .map(|s| s.epoch_ms)
+        .max()
+        .unwrap_or(samples[samples.len() - 1].epoch_ms);
+
+    samples
+        .iter()
+        .map(|s| {
+            let age_ms = (newest_ms - s.epoch_ms).max(0) as f64;
+            (1.0 - (age_ms / window_ms)).clamp(0.0, 1.0) as f32
+        })
+        .collect()
+}
+
 fn refresh_chart_from_ring(ui: &AppWindow, shared: &Arc<SharedState>) {
-    let window_idx = lock_draft(shared).chart_window_idx;
+    let (window_idx, inspected_id) = {
+        let draft = lock_draft(shared);
+        (draft.chart_window_idx, draft.inspected_session_id.clone())
+    };
+
+    if ui.get_active_tab() == 3 && !inspected_id.is_empty() {
+        if let Ok((_meta, sess_samples)) = shared.store.load_session_samples(&inspected_id) {
+            let cpu_temps: Vec<u8> = sess_samples.iter().map(|s| s.cpu_temp_c).collect();
+            let gpu_temps: Vec<u8> = sess_samples.iter().map(|s| s.gpu_temp_c).collect();
+            let hist_img = crate::fan_art::generate_history_chart_image(
+                &cpu_temps,
+                &gpu_temps,
+                HISTORY_MIN_TEMP_C,
+                HISTORY_MAX_TEMP_C,
+            );
+            ui.set_hist_chart_img(hist_img);
+            return;
+        }
+    }
+
     let window_secs = chart_window_seconds(window_idx);
     let samples = shared.store.query_ring(window_secs, CHART_MAX_POINTS);
     let cpu_temps: Vec<u8> = samples.iter().map(|s| s.cpu_temp_c).collect();
     let gpu_temps: Vec<u8> = samples.iter().map(|s| s.gpu_temp_c).collect();
+    let x_fractions = compute_sample_x_fractions(&samples, window_secs);
 
-    let hist_img = crate::fan_art::generate_history_chart_image(
+    let hist_img = crate::fan_art::generate_history_chart_image_timed(
         &cpu_temps,
         &gpu_temps,
+        Some(&x_fractions),
         HISTORY_MIN_TEMP_C,
         HISTORY_MAX_TEMP_C,
     );
@@ -2041,24 +2542,27 @@ pub fn sync_ai_panel(ui: &AppWindow, shared: &Arc<SharedState>, run_analysis: bo
     ui.set_ring_capacity(RING_CAPACITY as i32);
     ui.set_ipc_pipe_name(current_ipc_pipe_name().into());
 
-    if let Ok(exe) = std::env::current_exe() {
-        let full = exe.display().to_string();
-        let tail = if let Some(parent) = exe.parent().and_then(|p| p.file_name()).and_then(|s| s.to_str()) {
-            let name = exe.file_name().and_then(|s| s.to_str()).unwrap_or("bravo-ctl.exe");
-            format!("...\\{parent}\\{name} mcp")
-        } else if full.chars().count() > 42 {
-            let skip = full.chars().count() - 38;
-            format!("...{} mcp", full.chars().skip(skip).collect::<String>())
-        } else {
-            format!("{full} mcp")
-        };
-        ui.set_mcp_exe_command(tail.into());
+    if shared.screenshot_mode.load(Ordering::Acquire) {
+        ui.set_mcp_exe_command(
+            format_mcp_exe_command(Path::new(r"C:\Program Files\BravoCtl\bravo-ctl.exe")).into(),
+        );
+    } else if let Ok(exe) = std::env::current_exe() {
+        ui.set_mcp_exe_command(format_mcp_exe_command(&exe).into());
     }
 
-    let mcp_connected = lock_draft(shared)
-        .mcp_active_until
-        .map(|until| Instant::now() < until)
-        .unwrap_or(false);
+    let (mcp_connected, mut inspected_id, cpu_curve, gpu_curve) = {
+        let draft = lock_draft(shared);
+        let connected = draft
+            .mcp_active_until
+            .map(|until| Instant::now() < until)
+            .unwrap_or(false);
+        (
+            connected,
+            draft.inspected_session_id.clone(),
+            draft.cpu_curve,
+            draft.gpu_curve,
+        )
+    };
     ui.set_mcp_connected(mcp_connected);
 
     let active_rec = shared.store.active_recording();
@@ -2066,7 +2570,7 @@ pub fn sync_ai_panel(ui: &AppWindow, shared: &Arc<SharedState>, run_analysis: bo
         ui.set_is_recording(true);
         ui.set_recording_label(meta.label.into());
         ui.set_recording_samples(meta.sample_count as i32);
-        let elapsed_secs = chrono::DateTime::parse_from_rfc3339(&meta.started_at)
+        let elapsed_secs = DateTime::parse_from_rfc3339(&meta.started_at)
             .map(|dt| (chrono::Utc::now() - dt.with_timezone(&chrono::Utc)).num_seconds().max(0))
             .unwrap_or(0);
         let text = if meta.duration_sec > 0 {
@@ -2091,10 +2595,10 @@ pub fn sync_ai_panel(ui: &AppWindow, shared: &Arc<SharedState>, run_analysis: bo
         .ai_action_log()
         .into_iter()
         .map(|e| AiActionRow {
-            time: e.timestamp.into(),
+            time: normalize_hms_timestamp(&e.timestamp).into(),
             tool: e.tool.into(),
-            summary: e.summary.into(),
-            status: e.status.into(),
+            summary: e.summary.replace("Low-Latency", "Düşük Gecikme").into(),
+            status: translate_status_tr(&e.status).into(),
             reversible: e.reversible,
         })
         .collect();
@@ -2111,7 +2615,7 @@ pub fn sync_ai_panel(ui: &AppWindow, shared: &Arc<SharedState>, run_analysis: bo
             .map(|s| TelemetrySessionRow {
                 id: s.session_id.into(),
                 label: s.label.into(),
-                meta: format!("{} · {} sn", s.started_at, s.duration_sec).into(),
+                meta: format_session_meta_tr(&s.started_at, s.duration_sec).into(),
                 samples: s.sample_count as i32,
                 active: s.active,
             })
@@ -2119,12 +2623,51 @@ pub fn sync_ai_panel(ui: &AppWindow, shared: &Arc<SharedState>, run_analysis: bo
         ui.set_telemetry_sessions(ModelRc::new(VecModel::from(rows)));
     }
 
-    let (cpu_curve, gpu_curve) = {
-        let draft = lock_draft(shared);
-        (draft.cpu_curve, draft.gpu_curve)
+    let samples = if !inspected_id.is_empty() {
+        match shared.store.load_session_samples(&inspected_id) {
+            Ok((_meta, loaded)) => loaded,
+            Err(_) => {
+                lock_draft(shared).inspected_session_id.clear();
+                inspected_id.clear();
+                ui.set_inspected_session_id(SharedString::new());
+                shared.store.query_ring(300, 600)
+            }
+        }
+    } else {
+        shared.store.query_ring(300, 600)
     };
-    let samples = shared.store.query_ring(300, 600);
-    let report = analytics::analyze_samples(&samples, Some(&cpu_curve), Some(&gpu_curve));
+
+    let is_live_ring = inspected_id.is_empty();
+    let is_warmup = is_live_ring && samples.len() < LIVE_ANALYSIS_WARMUP_SAMPLES;
+    let mut report = analytics::analyze_samples(&samples, Some(&cpu_curve), Some(&gpu_curve));
+
+    if is_warmup {
+        let mut suppressed_warns = 0i32;
+        report.findings.retain(|f| {
+            let is_sustained =
+                f.code.ends_with("_sustained_high_temp") || f.title_tr.contains("sürekli");
+            if is_sustained {
+                if f.severity == "warn" {
+                    suppressed_warns += 1;
+                }
+                false
+            } else {
+                true
+            }
+        });
+        if samples.is_empty() {
+            report.overall_health_score = 100;
+            report.findings.clear();
+        } else if suppressed_warns > 0 {
+            report.overall_health_score =
+                (i32::from(report.overall_health_score) + suppressed_warns * 10).clamp(0, 100) as u8;
+        }
+        report.verdict_tr = format!(
+            "Ön veri toplanıyor ({}/{LIVE_ANALYSIS_WARMUP_SAMPLES} sn)...",
+            samples.len()
+        );
+    }
+
     ui.set_health_score(i32::from(report.overall_health_score));
     ui.set_analysis_verdict(report.verdict_tr.into());
 
@@ -2140,7 +2683,8 @@ pub fn sync_ai_panel(ui: &AppWindow, shared: &Arc<SharedState>, run_analysis: bo
         ui.set_analysis_gpu_stat(
             format!("{:.0}°C / {:.0}°C", report.gpu.temp_avg_c, report.gpu.temp_p95_c).into(),
         );
-        ui.set_analysis_power_stat(format!("{:.1} W", report.power.avg_watts).into());
+        let on_ac = report.power.ac_ratio_pct >= 99.5;
+        ui.set_analysis_power_stat(format_battery_watts(on_ac, report.power.avg_watts).into());
         ui.set_analysis_hunting_stat(
             format!(
                 "{}/100",
@@ -2215,11 +2759,11 @@ fn apply_snapshot_to_ui(
     let bat = &snap.battery;
     let limit_pct = snap.battery_limit_pct;
     ui.set_battery_limit(i32::from(limit_pct));
-    ui.set_battery_limit_available(snap.has_full_dump || limit_pct >= 50);
+    ui.set_battery_limit_available(snap.backend.supports_mmio() || snap.dry_run);
     ui.set_battery_soc(i32::from(bat.soc_pct));
     ui.set_battery_mv(i32::from(bat.voltage_mv));
     ui.set_battery_ma(i32::from(bat.current_ma));
-    ui.set_battery_w(format!("{:.1} W", bat.power_watts).into());
+    ui.set_battery_w(format_battery_watts(bat.ac_online, bat.power_watts).into());
     ui.set_battery_mah(
         format!(
             "{} / {} mAh (Tam {})",
@@ -2326,7 +2870,7 @@ fn sync_driver_status_to_ui(ui: &AppWindow) {
     ui.set_wmi_mof_status(clean_mof.into());
 }
 
-fn sync_preferences_to_ui(ui: &AppWindow, shared: &Arc<SharedState>) {
+fn sync_preferences_to_ui(ui: &AppWindow, shared: &Arc<SharedState>, is_screenshot_mode: bool) {
     let (restore_resume, hotkeys, start_tray, restore_idle, osd_en, ai_writes, fan_anim) = {
         let ctrl = lock_ctrl(shared);
         let cfg = &ctrl.store.config;
@@ -2348,6 +2892,13 @@ fn sync_preferences_to_ui(ui: &AppWindow, shared: &Arc<SharedState>) {
     ui.set_ai_allow_writes(ai_writes);
     ui.set_fan_animation_enabled(fan_anim);
     ui.set_autostart_enabled(system_win::is_autostart_enabled());
+    if is_screenshot_mode {
+        ui.set_mcp_exe_command(
+            format_mcp_exe_command(Path::new(r"C:\Program Files\BravoCtl\bravo-ctl.exe")).into(),
+        );
+    } else if let Ok(exe) = std::env::current_exe() {
+        ui.set_mcp_exe_command(format_mcp_exe_command(&exe).into());
+    }
 }
 
 fn sync_profiles_to_ui(ui: &AppWindow, shared: &Arc<SharedState>) {
@@ -2387,15 +2938,225 @@ fn sync_audit_to_ui(ui: &AppWindow, entries: &[AuditEntry]) {
         .rev()
         .take(MAX_AUDIT_ROWS)
         .map(|e| AuditLogRow {
-            time: e.timestamp.clone().into(),
+            time: normalize_hms_timestamp(&e.timestamp).into(),
             backend: e.backend.clone().into(),
             reg: format!("0x{:02X}", e.offset).into(),
             delta: format!("0x{:02X} → 0x{:02X}", e.old_val, e.new_val).into(),
-            status: e.status.clone().into(),
-            note: e.note.clone().into(),
+            status: translate_status_tr(&e.status).into(),
+            note: e.note.replace("Low-Latency", "Düşük Gecikme").into(),
         })
         .collect();
     ui.set_audit_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+fn format_mcp_exe_command(exe: &Path) -> String {
+    let full = exe.display().to_string();
+    if full.contains(' ') {
+        format!("\"{full}\" mcp")
+    } else {
+        format!("{full} mcp")
+    }
+}
+
+fn format_battery_watts(ac_online: bool, power_watts: f32) -> String {
+    if ac_online && power_watts < 0.05 {
+        "0.0 W (Adaptörde)".to_string()
+    } else {
+        format!("{:.1} W", power_watts)
+    }
+}
+
+fn format_duration_tr(dur_sec: u64) -> String {
+    if dur_sec == 0 {
+        "Süresiz".to_string()
+    } else if dur_sec % 3600 == 0 {
+        format!("{} sa", dur_sec / 3600)
+    } else if dur_sec % 60 == 0 {
+        format!("{} dk", dur_sec / 60)
+    } else {
+        format!("{dur_sec} sn")
+    }
+}
+
+fn tr_month_short(month: u32) -> &'static str {
+    match month {
+        1 => "Oca",
+        2 => "Şub",
+        3 => "Mar",
+        4 => "Nis",
+        5 => "May",
+        6 => "Haz",
+        7 => "Tem",
+        8 => "Ağu",
+        9 => "Eyl",
+        10 => "Eki",
+        11 => "Kas",
+        12 => "Ara",
+        _ => "?",
+    }
+}
+
+fn format_session_meta_tr(started_at: &str, duration_sec: u64) -> String {
+    let trimmed = started_at.trim();
+    let date_part = if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        let local = dt.with_timezone(&Local);
+        format!(
+            "{} {} {:02}:{:02}",
+            local.day(),
+            tr_month_short(local.month()),
+            local.hour(),
+            local.minute()
+        )
+    } else if let Ok(naive) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S") {
+        format!(
+            "{} {} {:02}:{:02}",
+            naive.day(),
+            tr_month_short(naive.month()),
+            naive.hour(),
+            naive.minute()
+        )
+    } else {
+        trimmed.to_string()
+    };
+
+    let dur_part = format_duration_tr(duration_sec);
+    format!("{date_part} · {dur_part}")
+}
+
+fn normalize_hms_timestamp(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        return dt.with_timezone(&Local).format("%H:%M:%S").to_string();
+    }
+    let token = trimmed.rsplit(' ').next().unwrap_or(trimmed);
+    let bytes = token.as_bytes();
+    if bytes.len() >= 8
+        && bytes[2] == b':'
+        && bytes[5] == b':'
+        && bytes[..8].iter().all(|b| b.is_ascii_digit() || *b == b':')
+    {
+        return token[..8].to_string();
+    }
+    trimmed.to_string()
+}
+
+fn translate_status_tr(raw: &str) -> String {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "BLOCKED" | "ENGEL" => "ENGELLENDİ".to_string(),
+        "DRY-RUN" | "SIM" => "SİMÜLASYON".to_string(),
+        "ERROR" | "ERR" => "HATA".to_string(),
+        "MISMATCH" => "UYUMSUZ".to_string(),
+        "UNSUPPORTED" => "DESTEK YOK".to_string(),
+        "OK" => "TAMAM".to_string(),
+        _ => raw.trim().to_string(),
+    }
+}
+
+fn is_safe_session_id(session_id: &str) -> bool {
+    !session_id.is_empty()
+        && session_id.len() <= MAX_SAFE_SESSION_ID_LEN
+        && session_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+}
+
+fn format_audit_log_clipboard(entries: &[AuditEntry]) -> String {
+    if entries.is_empty() {
+        return "BravoCtl Donanım Yazma Günlüğü — Henüz kayıt yok".to_string();
+    }
+    let mut out = String::with_capacity(entries.len() * 96 + 96);
+    let _ = writeln!(
+        out,
+        "SAAT     | ARAYÜZ           | YAZMAÇ | DEĞİŞİM       | DURUM      | AÇIKLAMA"
+    );
+    let _ = writeln!(
+        out,
+        "─────────┼──────────────────┼────────┼───────────────┼────────────┼────────────────────────"
+    );
+    for e in entries.iter().rev() {
+        let time = normalize_hms_timestamp(&e.timestamp);
+        let status = translate_status_tr(&e.status);
+        let note = e.note.replace("Low-Latency", "Düşük Gecikme");
+        let _ = writeln!(
+            out,
+            "{:<8} | {:<16} | 0x{:02X}   | 0x{:02X} -> 0x{:02X} | {:<10} | {}",
+            time, e.backend, e.offset, e.old_val, e.new_val, status, note
+        );
+    }
+    out
+}
+
+fn spawn_elevated_relaunch(dry_run: bool) -> std::result::Result<(), String> {
+    let exe = std::env::current_exe().map_err(|err| format!("Uygulama yolu alınamadı: {err}"))?;
+    let escaped_exe = exe.display().to_string().replace('\'', "''");
+    let pid = std::process::id();
+    let args_clause = if dry_run {
+        " -ArgumentList '--dry-run'"
+    } else {
+        ""
+    };
+    // Wait for the current process to release the single-instance mutex before elevating
+    // bravo-ctl.exe, and re-open unelevated if the user declines the UAC prompt.
+    let ps_script = format!(
+        "Wait-Process -Id {pid} -Timeout 5 -ErrorAction SilentlyContinue; \
+         try {{ Start-Process -FilePath '{escaped_exe}'{args_clause} -Verb RunAs -ErrorAction Stop }} \
+         catch {{ Start-Process -FilePath '{escaped_exe}'{args_clause} }}"
+    );
+
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-Command",
+        &ps_script,
+    ]);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW_FLAG);
+    }
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|err| format!("PowerShell yükseltme başlatıcısı çalıştırılamadı: {err}"))
+}
+
+fn compute_hover_resume_ms(remaining_ms: u64) -> u64 {
+    remaining_ms.max(TOAST_HOVER_RESUME_MIN_MS)
+}
+
+fn compute_copy_dismiss_ms(remaining_ms: u64) -> u64 {
+    remaining_ms.max(TOAST_COPY_EXTEND_MS)
+}
+
+fn schedule_toast_dismiss_timer(ui_weak: Weak<AppWindow>, seq: u64, delay_ms: u64) {
+    TOAST_DISMISS_TIMER.with(|cell| {
+        cell.borrow().start(
+            TimerMode::SingleShot,
+            Duration::from_millis(delay_ms),
+            move || {
+                let should_dismiss = TOAST_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    if st.seq == seq && !st.hovered {
+                        st.deadline = None;
+                        st.paused_remaining_ms = 0;
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if should_dismiss {
+                    if let Some(app) = ui_weak.upgrade() {
+                        app.set_status_visible(false);
+                    }
+                }
+            },
+        );
+    });
 }
 
 fn sync_windows_controls_to_ui(ui: &AppWindow, poll_brightness: bool) -> bool {
@@ -2579,12 +3340,6 @@ fn finish_action(
 }
 
 fn set_banner(ui: &AppWindow, message: &str, is_error: bool, is_warning: bool) {
-    let seq = TOAST_SEQ.with(|c| {
-        let next = c.get().wrapping_add(1);
-        c.set(next);
-        next
-    });
-
     ui.set_status_banner(message.into());
     ui.set_status_is_error(is_error);
     ui.set_status_is_warning(is_warning);
@@ -2594,6 +3349,12 @@ fn set_banner(ui: &AppWindow, message: &str, is_error: bool, is_warning: bool) {
     TOAST_COPY_TIMER.with(|cell| cell.borrow().stop());
 
     if message.is_empty() {
+        TOAST_STATE.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.seq = st.seq.wrapping_add(1);
+            st.deadline = None;
+            st.paused_remaining_ms = 0;
+        });
         TOAST_DISMISS_TIMER.with(|cell| cell.borrow().stop());
         return;
     }
@@ -2603,20 +3364,24 @@ fn set_banner(ui: &AppWindow, message: &str, is_error: bool, is_warning: bool) {
     } else {
         TOAST_AUTO_DISMISS_INFO_MS
     };
-    let ui_weak = ui.as_weak();
-    TOAST_DISMISS_TIMER.with(|cell| {
-        cell.borrow().start(
-            TimerMode::SingleShot,
-            Duration::from_millis(delay_ms),
-            move || {
-                if TOAST_SEQ.with(|c| c.get()) == seq {
-                    if let Some(app) = ui_weak.upgrade() {
-                        app.set_status_visible(false);
-                    }
-                }
-            },
-        );
+
+    let (seq, is_hovered) = TOAST_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.seq = st.seq.wrapping_add(1);
+        st.paused_remaining_ms = delay_ms;
+        if st.hovered {
+            st.deadline = None;
+        } else {
+            st.deadline = Some(Instant::now() + Duration::from_millis(delay_ms));
+        }
+        (st.seq, st.hovered)
     });
+
+    if is_hovered {
+        TOAST_DISMISS_TIMER.with(|cell| cell.borrow().stop());
+    } else {
+        schedule_toast_dismiss_timer(ui.as_weak(), seq, delay_ms);
+    }
 }
 
 fn lock_ctrl(shared: &Arc<SharedState>) -> std::sync::MutexGuard<'_, BravoController> {
@@ -2726,5 +3491,97 @@ mod tests {
         assert_eq!(curve.speeds[0], 30);
         assert_eq!(curve.speeds[1], 30);
         assert_eq!(curve.speeds[2], 30);
+    }
+
+    fn make_timed_sample(epoch_ms: i64, cpu: u8, gpu: u8) -> TelemetrySample {
+        TelemetrySample {
+            epoch_ms,
+            timestamp: "18:20:00".to_string(),
+            cpu_temp_c: cpu,
+            gpu_temp_c: gpu,
+            cpu_duty_pct: 50,
+            gpu_duty_pct: 45,
+            cpu_rpm: 3000,
+            gpu_rpm: 2700,
+            scenario: Scenario::Balanced,
+            fan_mode: FanMode::Auto,
+            cooler_boost: false,
+            battery_soc: 80,
+            battery_power_w: 0.0,
+            battery_temp_c: 30.0,
+            battery_ac: true,
+            low_latency: false,
+        }
+    }
+
+    #[test]
+    fn sample_x_fractions_anchor_partial_window_to_right_edge() {
+        // 12 seconds of samples inside a 60s window -> [0.80 .. 1.00]
+        let samples = vec![
+            make_timed_sample(100_000, 52, 44),
+            make_timed_sample(106_000, 55, 45),
+            make_timed_sample(112_000, 58, 46),
+        ];
+        let fracs = compute_sample_x_fractions(&samples, 60);
+        assert_eq!(fracs.len(), 3);
+        assert!((fracs[0] - 0.80).abs() < 0.0001);
+        assert!((fracs[1] - 0.90).abs() < 0.0001);
+        assert!((fracs[2] - 1.00).abs() < 0.0001);
+
+        // Full 60s window spans [0.00 .. 1.00]
+        let full = vec![
+            make_timed_sample(100_000, 50, 42),
+            make_timed_sample(160_000, 60, 48),
+        ];
+        let full_fracs = compute_sample_x_fractions(&full, 60);
+        assert!((full_fracs[0] - 0.0).abs() < 0.0001);
+        assert!((full_fracs[1] - 1.0).abs() < 0.0001);
+    }
+
+    #[test]
+    fn microcopy_and_timestamp_helpers_format_turkish_cleanly() {
+        assert_eq!(normalize_hms_timestamp("18:42:05.819"), "18:42:05");
+        assert_eq!(normalize_hms_timestamp("2026-12-24 09:07:03.120"), "09:07:03");
+        assert_eq!(normalize_hms_timestamp("14:15:16"), "14:15:16");
+
+        assert_eq!(translate_status_tr("BLOCKED"), "ENGELLENDİ");
+        assert_eq!(translate_status_tr("DRY-RUN"), "SİMÜLASYON");
+        assert_eq!(translate_status_tr("OK"), "TAMAM");
+        assert_eq!(translate_status_tr("ERROR"), "HATA");
+        assert_eq!(translate_status_tr("REDDEDİLDİ"), "REDDEDİLDİ");
+
+        assert_eq!(format_battery_watts(true, 0.0), "0.0 W (Adaptörde)");
+        assert_eq!(format_battery_watts(true, 18.4), "18.4 W");
+        assert_eq!(format_battery_watts(false, 0.0), "0.0 W");
+
+        assert_eq!(format_duration_tr(30), "30 sn");
+        assert_eq!(format_duration_tr(120), "2 dk");
+        assert_eq!(format_duration_tr(900), "15 dk");
+        assert_eq!(
+            format_session_meta_tr("2026-12-24 18:20:45", 30),
+            "24 Ara 18:20 · 30 sn"
+        );
+
+        assert_eq!(
+            format_mcp_exe_command(Path::new(r"C:\Program Files\BravoCtl\bravo-ctl.exe")),
+            r#""C:\Program Files\BravoCtl\bravo-ctl.exe" mcp"#
+        );
+        assert_eq!(
+            format_mcp_exe_command(Path::new(r"C:\Tools\bravo-ctl.exe")),
+            r"C:\Tools\bravo-ctl.exe mcp"
+        );
+    }
+
+    #[test]
+    fn toast_timer_helpers_preserve_long_alert_durations_and_session_id_safety() {
+        assert_eq!(compute_copy_dismiss_ms(8_400), 8_400);
+        assert_eq!(compute_copy_dismiss_ms(1_100), TOAST_COPY_EXTEND_MS);
+        assert_eq!(compute_hover_resume_ms(450), TOAST_HOVER_RESUME_MIN_MS);
+        assert_eq!(compute_hover_resume_ms(6_200), 6_200);
+
+        assert!(is_safe_session_id("session_20261226_182000_dengeli-2-dk"));
+        assert!(!is_safe_session_id(""));
+        assert!(!is_safe_session_id("../escape"));
+        assert!(!is_safe_session_id("bad\\path"));
     }
 }

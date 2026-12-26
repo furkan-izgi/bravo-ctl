@@ -2,12 +2,16 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 
-use crate::model::{AppConfig, ControllerError, CustomProfile, Result};
+use crate::model::{
+    default_custom_battery_limit, AppConfig, ControllerError, CustomProfile, Result,
+};
 
 const APP_DIR_NAME: &str = "BravoCtl";
 const CONFIG_FILE_NAME: &str = "config.json";
 const TEMP_EXTENSION: &str = "json.tmp";
 const FALLBACK_PROFILE_ID: &str = "profil";
+pub const CUSTOM_BATTERY_LIMIT_MIN: u8 = 50;
+pub const CUSTOM_BATTERY_LIMIT_MAX: u8 = 99;
 
 pub struct ProfileStore {
     path: PathBuf,
@@ -85,12 +89,24 @@ impl ProfileStore {
             ))
         })?;
 
-        let config = serde_json::from_str::<AppConfig>(&raw).map_err(|err| {
+        let mut config = serde_json::from_str::<AppConfig>(&raw).map_err(|err| {
             ControllerError::Config(format!(
                 "Yapılandırma JSON ayrıştırılamadı ({}): {err}",
                 path.display()
             ))
         })?;
+
+        if !raw.contains("\"last_custom_battery_limit\"")
+            && (CUSTOM_BATTERY_LIMIT_MIN..=CUSTOM_BATTERY_LIMIT_MAX)
+                .contains(&config.last_battery_limit)
+        {
+            config.last_custom_battery_limit = config.last_battery_limit;
+        }
+        if !(CUSTOM_BATTERY_LIMIT_MIN..=CUSTOM_BATTERY_LIMIT_MAX)
+            .contains(&config.last_custom_battery_limit)
+        {
+            config.last_custom_battery_limit = default_custom_battery_limit();
+        }
 
         Ok(Self { path, config })
     }
@@ -191,6 +207,37 @@ impl ProfileStore {
                     .iter()
                     .find(|item| item.id == slug)
             })
+    }
+
+    pub fn effective_custom_battery_limit(&self) -> u8 {
+        let custom = self.config.last_custom_battery_limit;
+        if (CUSTOM_BATTERY_LIMIT_MIN..=CUSTOM_BATTERY_LIMIT_MAX).contains(&custom) {
+            custom
+        } else if (CUSTOM_BATTERY_LIMIT_MIN..=CUSTOM_BATTERY_LIMIT_MAX)
+            .contains(&self.config.last_battery_limit)
+        {
+            self.config.last_battery_limit
+        } else {
+            default_custom_battery_limit()
+        }
+    }
+
+    pub fn record_battery_limit(&mut self, pct: u8, persist: bool) -> Result<()> {
+        let mut changed = false;
+        if (CUSTOM_BATTERY_LIMIT_MIN..=CUSTOM_BATTERY_LIMIT_MAX).contains(&pct)
+            && self.config.last_custom_battery_limit != pct
+        {
+            self.config.last_custom_battery_limit = pct;
+            changed = true;
+        }
+        if persist && self.config.last_battery_limit != pct {
+            self.config.last_battery_limit = pct;
+            changed = true;
+        }
+        if persist && changed {
+            self.save()?;
+        }
+        Ok(())
     }
 }
 
@@ -296,5 +343,43 @@ mod tests {
 
         let result = ProfileStore::load_from(cfg_path);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn custom_battery_limit_persists_across_full_charge_toggle_and_legacy_load() {
+        let temp = TempDirGuard::new("custom_bat");
+        let cfg_path = temp.path.join("config.json");
+
+        let mut store = ProfileStore::load_from(cfg_path.clone()).expect("init store");
+        assert_eq!(store.effective_custom_battery_limit(), 80);
+
+        store.record_battery_limit(93, true).expect("save 93%");
+        assert_eq!(store.config.last_custom_battery_limit, 93);
+        assert_eq!(store.effective_custom_battery_limit(), 93);
+
+        store.record_battery_limit(100, true).expect("save 100%");
+        assert_eq!(store.config.last_battery_limit, 100);
+        assert_eq!(store.effective_custom_battery_limit(), 93);
+
+        let reloaded = ProfileStore::load_from(cfg_path.clone()).expect("reload store");
+        assert_eq!(reloaded.config.last_battery_limit, 100);
+        assert_eq!(reloaded.effective_custom_battery_limit(), 93);
+
+        // Legacy JSON without last_custom_battery_limit migrates an active <100% limit (e.g. 60%).
+        let legacy_json = r#"{
+            "active_profile_id": null,
+            "custom_profiles": [],
+            "restore_on_resume": true,
+            "hotkeys_enabled": true,
+            "start_in_tray": false,
+            "restore_idle_on_exit": true,
+            "last_battery_limit": 60,
+            "last_kb_backlight": 3,
+            "saved_curve_before_cb_cpu": null,
+            "saved_curve_before_cb_gpu": null
+        }"#;
+        fs::write(&cfg_path, legacy_json).expect("write legacy json");
+        let migrated = ProfileStore::load_from(cfg_path).expect("load legacy json");
+        assert_eq!(migrated.effective_custom_battery_limit(), 60);
     }
 }

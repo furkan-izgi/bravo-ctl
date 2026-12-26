@@ -73,14 +73,14 @@ impl SafetyGuard {
         if let Some(cpu) = cpu_temp {
             if cpu >= THERMAL_GUARD_CPU_C {
                 return Err(ControllerError::ThermalGuard(format!(
-                    "CPU {cpu}°C >= {THERMAL_GUARD_CPU_C}°C; Cooler Boost kapatılamaz"
+                    "CPU sıcaklığı {cpu}°C (güvenlik eşiği {THERMAL_GUARD_CPU_C}°C) olduğu için Cooler Boost kapatılamaz"
                 )));
             }
         }
         if let Some(gpu) = gpu_temp {
             if gpu >= THERMAL_GUARD_GPU_C {
                 return Err(ControllerError::ThermalGuard(format!(
-                    "GPU {gpu}°C >= {THERMAL_GUARD_GPU_C}°C; Cooler Boost kapatılamaz"
+                    "GPU sıcaklığı {gpu}°C (güvenlik eşiği {THERMAL_GUARD_GPU_C}°C) olduğu için Cooler Boost kapatılamaz"
                 )));
             }
         }
@@ -111,7 +111,7 @@ impl SafetyGuard {
                 let effective = effective_curve_speed(temps, speeds, temp);
                 if speeds[6] < THERMAL_MIN_HIGH_SPEED || effective < THERMAL_MIN_HIGH_SPEED {
                     return Err(ControllerError::ThermalGuard(format!(
-                        "{label} {temp}°C >= {threshold}°C; fan hızı en az %{THERMAL_MIN_HIGH_SPEED} olmalı"
+                        "{label} sıcaklığı {temp}°C (eşik {threshold}°C) iken etkin ve son kademe fan hızı en az %{THERMAL_MIN_HIGH_SPEED} olmalıdır"
                     )));
                 }
             }
@@ -141,14 +141,14 @@ impl SafetyGuard {
             if let Some(cpu) = cpu_temp {
                 if cpu >= THERMAL_GUARD_CPU_C {
                     return Err(ControllerError::ThermalGuard(format!(
-                        "CPU {cpu}°C >= {THERMAL_GUARD_CPU_C}°C; Sessiz fan moduna geçilemez"
+                        "CPU sıcaklığı {cpu}°C (eşik {THERMAL_GUARD_CPU_C}°C) iken Sessiz fan moduna geçilemez"
                     )));
                 }
             }
             if let Some(gpu) = gpu_temp {
                 if gpu >= THERMAL_GUARD_GPU_C {
                     return Err(ControllerError::ThermalGuard(format!(
-                        "GPU {gpu}°C >= {THERMAL_GUARD_GPU_C}°C; Sessiz fan moduna geçilemez"
+                        "GPU sıcaklığı {gpu}°C (eşik {THERMAL_GUARD_GPU_C}°C) iken Sessiz fan moduna geçilemez"
                     )));
                 }
             }
@@ -158,7 +158,7 @@ impl SafetyGuard {
             if let Some(cpu) = cpu_temp {
                 if cpu >= THERMAL_GUARD_CPU_C && value < THERMAL_MIN_HIGH_SPEED {
                     return Err(ControllerError::ThermalGuard(format!(
-                        "CPU {cpu}°C >= {THERMAL_GUARD_CPU_C}°C; üst fan noktası en az %{THERMAL_MIN_HIGH_SPEED} olmalı"
+                        "CPU sıcaklığı {cpu}°C (eşik {THERMAL_GUARD_CPU_C}°C) iken üst kademe fan hızı en az %{THERMAL_MIN_HIGH_SPEED} olmalıdır"
                     )));
                 }
             }
@@ -168,7 +168,7 @@ impl SafetyGuard {
             if let Some(gpu) = gpu_temp {
                 if gpu >= THERMAL_GUARD_GPU_C && value < THERMAL_MIN_HIGH_SPEED {
                     return Err(ControllerError::ThermalGuard(format!(
-                        "GPU {gpu}°C >= {THERMAL_GUARD_GPU_C}°C; üst fan noktası en az %{THERMAL_MIN_HIGH_SPEED} olmalı"
+                        "GPU sıcaklığı {gpu}°C (eşik {THERMAL_GUARD_GPU_C}°C) iken üst kademe fan hızı en az %{THERMAL_MIN_HIGH_SPEED} olmalıdır"
                     )));
                 }
             }
@@ -190,12 +190,12 @@ impl SafetyGuard {
 
     pub fn summary(&self) -> String {
         let sig = if self.signature_ok {
-            "İmza OK"
+            "İmza Doğrulandı"
         } else {
             "İMZA UYUMSUZ"
         };
         format!(
-            "{sig} ({}) · Allowlist + G2 bloklu (0xD2/0xD4/0xD7) · Termal eşik CPU {THERMAL_GUARD_CPU_C}°C / GPU {THERMAL_GUARD_GPU_C}°C · {} kayıt",
+            "{sig} ({}) · Beyaz liste + G2 koruması (0xD2/0xD4/0xD7 engelli) · Termal eşik CPU {THERMAL_GUARD_CPU_C}°C / GPU {THERMAL_GUARD_GPU_C}°C · {} kayıt",
             self.ec_fw_version,
             self.audit.len()
         )
@@ -324,5 +324,18 @@ mod tests {
         assert_eq!(entries.len(), AUDIT_CAPACITY);
         assert_eq!(entries.first().map(|e| e.note.as_str()), Some("entry-22"));
         assert_eq!(entries.last().map(|e| e.note.as_str()), Some("entry-149"));
+    }
+
+    #[test]
+    fn safety_guard_user_facing_messages_are_turkish() {
+        let guard = SafetyGuard::new("17FKEMS1.10A0916".to_string(), true);
+        let err = guard
+            .check_write(REG_COOLER_BOOST, 0x02, Some(94), Some(50))
+            .expect_err("hot CPU must block Cooler Boost off");
+        let text = err.to_string();
+        assert!(text.contains("Termal güvenlik koruması"));
+        assert!(text.contains("Cooler Boost kapatılamaz"));
+        assert!(guard.summary().contains("İmza Doğrulandı"));
+        assert!(guard.summary().contains("Beyaz liste"));
     }
 }

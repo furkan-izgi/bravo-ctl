@@ -5,6 +5,8 @@ use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
 };
 
+use crate::model::Scenario;
+
 const TRAY_ICON_WIDTH: u32 = 32;
 const TRAY_ICON_HEIGHT: u32 = 32;
 const TRAY_ICON_RGBA: &[u8] = include_bytes!("../assets/tray_32.rgba");
@@ -12,6 +14,7 @@ const TRAY_ICON_EXPECTED_BYTES: usize = (TRAY_ICON_WIDTH * TRAY_ICON_HEIGHT * 4)
 const MAX_TOOLTIP_UTF16_LEN: usize = 127;
 
 const ID_SHOW_HIDE: &str = "show_hide";
+const ID_HEADER_SCENARIOS: &str = "header_scenarios";
 const ID_SCENARIO_EXTREME: &str = "scenario_extreme";
 const ID_SCENARIO_BALANCED: &str = "scenario_balanced";
 const ID_SCENARIO_SILENT: &str = "scenario_silent";
@@ -23,6 +26,18 @@ const ID_BATTERY_60: &str = "battery_60";
 const ID_BATTERY_80: &str = "battery_80";
 const ID_BATTERY_100: &str = "battery_100";
 const ID_QUIT: &str = "quit";
+
+const LABEL_HEADER_SCENARIOS: &str = "Senaryo Modu (Ctrl+Alt+F7)";
+const LABEL_SCENARIO_EXTREME: &str = "Performans";
+const LABEL_SCENARIO_BALANCED: &str = "Dengeli";
+const LABEL_SCENARIO_SILENT: &str = "Sessiz";
+const LABEL_SCENARIO_USER: &str = "Özel (Oto Boost)";
+const LABEL_SCENARIO_SUPER_BATTERY: &str = "Süper Pil";
+const LABEL_COOLER_BOOST: &str = "Cooler Boost (Ctrl+Alt+F8)";
+const LABEL_LOW_LATENCY: &str = "Düşük Gecikme (CPU Idle Kapat)";
+const LABEL_BATTERY_60: &str = "Pil Limiti %60";
+const LABEL_BATTERY_80: &str = "Pil Limiti %80";
+const LABEL_BATTERY_100: &str = "Pil Limiti %100";
 
 const BATTERY_LIMIT_60: u8 = 60;
 const BATTERY_LIMIT_80: u8 = 80;
@@ -44,10 +59,22 @@ pub enum TrayAction {
 
 type WakeFn = Arc<dyn Fn() + Send + Sync + 'static>;
 
+struct TrayMenuChecks {
+    scenario_extreme: CheckMenuItem,
+    scenario_balanced: CheckMenuItem,
+    scenario_silent: CheckMenuItem,
+    scenario_user: CheckMenuItem,
+    scenario_super_battery: CheckMenuItem,
+    cooler_boost: CheckMenuItem,
+    low_latency: CheckMenuItem,
+    battery_60: CheckMenuItem,
+    battery_80: CheckMenuItem,
+    battery_100: CheckMenuItem,
+}
+
 pub struct TrayManager {
     tray_icon: TrayIcon,
-    cooler_boost_item: CheckMenuItem,
-    low_latency_item: CheckMenuItem,
+    checks: TrayMenuChecks,
 }
 
 impl TrayManager {
@@ -60,7 +87,7 @@ impl TrayManager {
 
     fn build(sender: Sender<TrayAction>, wake: Option<WakeFn>) -> Result<Self, String> {
         let icon = load_embedded_icon()?;
-        let (menu, cooler_boost_item, low_latency_item) = build_context_menu()?;
+        let (menu, checks) = build_context_menu()?;
 
         install_event_handlers(sender, wake);
 
@@ -73,11 +100,7 @@ impl TrayManager {
             .build()
             .map_err(|err| format!("Failed to create tray icon: {err}"))?;
 
-        Ok(Self {
-            tray_icon,
-            cooler_boost_item,
-            low_latency_item,
-        })
+        Ok(Self { tray_icon, checks })
     }
 
     pub fn update_tooltip(
@@ -97,9 +120,39 @@ impl TrayManager {
         }
     }
 
-    pub fn update_checks(&self, cooler_boost: bool, low_latency: bool) {
-        self.cooler_boost_item.set_checked(cooler_boost);
-        self.low_latency_item.set_checked(low_latency);
+    pub fn update_checks(
+        &self,
+        scenario: Scenario,
+        cooler_boost: bool,
+        low_latency: bool,
+        battery_limit_pct: u8,
+    ) {
+        self.checks
+            .scenario_extreme
+            .set_checked(scenario == Scenario::Extreme);
+        self.checks
+            .scenario_balanced
+            .set_checked(scenario == Scenario::Balanced);
+        self.checks
+            .scenario_silent
+            .set_checked(scenario == Scenario::Silent);
+        self.checks
+            .scenario_user
+            .set_checked(scenario == Scenario::User);
+        self.checks
+            .scenario_super_battery
+            .set_checked(scenario == Scenario::SuperBattery);
+        self.checks.cooler_boost.set_checked(cooler_boost);
+        self.checks.low_latency.set_checked(low_latency);
+        self.checks
+            .battery_60
+            .set_checked(battery_limit_pct == BATTERY_LIMIT_60);
+        self.checks
+            .battery_80
+            .set_checked(battery_limit_pct == BATTERY_LIMIT_80);
+        self.checks
+            .battery_100
+            .set_checked(battery_limit_pct == BATTERY_LIMIT_100);
     }
 }
 
@@ -139,64 +192,111 @@ fn load_embedded_icon() -> Result<Icon, String> {
         .map_err(|err| format!("Failed to decode embedded tray icon RGBA: {err}"))
 }
 
-fn build_context_menu() -> Result<(Menu, CheckMenuItem, CheckMenuItem), String> {
+fn build_context_menu() -> Result<(Menu, TrayMenuChecks), String> {
     let menu = Menu::new();
     let show_hide = MenuItem::with_id(MenuId::new(ID_SHOW_HIDE), "Göster / Gizle", true, None);
     let sep1 = PredefinedMenuItem::separator();
 
-    let extreme = MenuItem::with_id(
+    let header_scenarios = MenuItem::with_id(
+        MenuId::new(ID_HEADER_SCENARIOS),
+        LABEL_HEADER_SCENARIOS,
+        false,
+        None,
+    );
+    let scenario_extreme = CheckMenuItem::with_id(
         MenuId::new(ID_SCENARIO_EXTREME),
-        "Aşırı Performans",
+        LABEL_SCENARIO_EXTREME,
+        true,
+        false,
+        None,
+    );
+    let scenario_balanced = CheckMenuItem::with_id(
+        MenuId::new(ID_SCENARIO_BALANCED),
+        LABEL_SCENARIO_BALANCED,
+        true,
         true,
         None,
     );
-    let balanced = MenuItem::with_id(MenuId::new(ID_SCENARIO_BALANCED), "Dengeli", true, None);
-    let silent = MenuItem::with_id(MenuId::new(ID_SCENARIO_SILENT), "Sessiz", true, None);
-    let super_battery = MenuItem::with_id(
+    let scenario_silent = CheckMenuItem::with_id(
+        MenuId::new(ID_SCENARIO_SILENT),
+        LABEL_SCENARIO_SILENT,
+        true,
+        false,
+        None,
+    );
+    let scenario_user = CheckMenuItem::with_id(
+        MenuId::new(ID_SCENARIO_USER),
+        LABEL_SCENARIO_USER,
+        true,
+        false,
+        None,
+    );
+    let scenario_super_battery = CheckMenuItem::with_id(
         MenuId::new(ID_SCENARIO_SUPER_BATTERY),
-        "Süper Pil",
+        LABEL_SCENARIO_SUPER_BATTERY,
         true,
+        false,
         None,
     );
-    let user = MenuItem::with_id(MenuId::new(ID_SCENARIO_USER), "Özel", true, None);
 
+    let sep_toggles = PredefinedMenuItem::separator();
     let cooler_boost = CheckMenuItem::with_id(
         MenuId::new(ID_COOLER_BOOST),
-        "Cooler Boost",
+        LABEL_COOLER_BOOST,
         true,
         false,
         None,
     );
     let low_latency = CheckMenuItem::with_id(
         MenuId::new(ID_LOW_LATENCY),
-        "Low-Latency (CPU Idle Kapat)",
+        LABEL_LOW_LATENCY,
         true,
         false,
         None,
     );
 
     let sep2 = PredefinedMenuItem::separator();
-    let bat_60 = MenuItem::with_id(MenuId::new(ID_BATTERY_60), "Pil Sınırı %60", true, None);
-    let bat_80 = MenuItem::with_id(MenuId::new(ID_BATTERY_80), "Pil Sınırı %80", true, None);
-    let bat_100 = MenuItem::with_id(MenuId::new(ID_BATTERY_100), "Pil Sınırı %100", true, None);
+    let battery_60 = CheckMenuItem::with_id(
+        MenuId::new(ID_BATTERY_60),
+        LABEL_BATTERY_60,
+        true,
+        false,
+        None,
+    );
+    let battery_80 = CheckMenuItem::with_id(
+        MenuId::new(ID_BATTERY_80),
+        LABEL_BATTERY_80,
+        true,
+        false,
+        None,
+    );
+    let battery_100 = CheckMenuItem::with_id(
+        MenuId::new(ID_BATTERY_100),
+        LABEL_BATTERY_100,
+        true,
+        true,
+        None,
+    );
 
     let sep3 = PredefinedMenuItem::separator();
     let quit = MenuItem::with_id(MenuId::new(ID_QUIT), "Çıkış", true, None);
 
-    let items: [&dyn tray_icon::menu::IsMenuItem; 15] = [
+    let items: [&dyn tray_icon::menu::IsMenuItem; 17] = [
         &show_hide,
         &sep1,
-        &extreme,
-        &balanced,
-        &silent,
-        &super_battery,
-        &user,
+        &header_scenarios,
+        &scenario_extreme,
+        &scenario_balanced,
+        &scenario_silent,
+        &scenario_user,
+        &scenario_super_battery,
+        &sep_toggles,
         &cooler_boost,
         &low_latency,
         &sep2,
-        &bat_60,
-        &bat_80,
-        &bat_100,
+        &battery_60,
+        &battery_80,
+        &battery_100,
         &sep3,
         &quit,
     ];
@@ -206,7 +306,20 @@ fn build_context_menu() -> Result<(Menu, CheckMenuItem, CheckMenuItem), String> 
             .map_err(|err| format!("Failed to append tray menu item: {err}"))?;
     }
 
-    Ok((menu, cooler_boost, low_latency))
+    let checks = TrayMenuChecks {
+        scenario_extreme,
+        scenario_balanced,
+        scenario_silent,
+        scenario_user,
+        scenario_super_battery,
+        cooler_boost,
+        low_latency,
+        battery_60,
+        battery_80,
+        battery_100,
+    };
+
+    Ok((menu, checks))
 }
 
 fn install_event_handlers(sender: Sender<TrayAction>, wake: Option<WakeFn>) {
@@ -319,5 +432,15 @@ mod tests {
         let long = "°".repeat(200);
         let truncated = truncate_utf16_chars(&long, MAX_TOOLTIP_UTF16_LEN);
         assert!(truncated.encode_utf16().count() <= MAX_TOOLTIP_UTF16_LEN);
+    }
+
+    #[test]
+    fn tray_labels_include_turkish_terminology_and_shortcut_hints() {
+        assert_eq!(parse_menu_id(ID_HEADER_SCENARIOS), None);
+        assert!(LABEL_HEADER_SCENARIOS.contains("Ctrl+Alt+F7"));
+        assert!(LABEL_COOLER_BOOST.contains("Ctrl+Alt+F8"));
+        assert_eq!(LABEL_SCENARIO_EXTREME, "Performans");
+        assert_eq!(LABEL_SCENARIO_USER, "Özel (Oto Boost)");
+        assert!(LABEL_LOW_LATENCY.starts_with("Düşük Gecikme"));
     }
 }

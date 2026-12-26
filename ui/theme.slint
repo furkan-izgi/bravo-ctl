@@ -157,11 +157,11 @@ export global Theme {
     out property <string> font-body: "IBM Plex Sans";
     out property <string> font-mono: "JetBrains Mono";
 
-    // Machined Radii
-    out property <length> radius-card: 10px;
-    out property <length> radius-subcard: 7px;
-    out property <length> radius-control: 6px;
-    out property <length> radius-pill: 4px;
+    // Machined Radii (concentric: outer = inner + padding)
+    out property <length> radius-card: 18px;
+    out property <length> radius-subcard: 14px;
+    out property <length> radius-control: 10px;
+    out property <length> radius-pill: 8px;
 
     // Helper functions for telemetry & register coloring
     public pure function thermal-color(temp: int, fallback: color) -> color {
@@ -174,9 +174,9 @@ export global Theme {
     public pure function hex-fg(kind: int, val: string) -> color {
         if (kind == 1) { return accent-cpu-dark; }
         if (kind == 2) { return accent-gpu-dark; }
-        if (kind == 3) { return #D0D5DF; }
+        if (kind == 3) { return #D8DDE7; }
         if (kind == 4) { return accent-ok-dark; }
-        if (kind == 5) { return #C4CAD6; }
+        if (kind == 5) { return #B9A7F5; }
         if (kind == 6) { return accent-battery; }
         if (kind == 7) { return accent-forbidden; }
         if (val == "00") { return #727988; }
@@ -188,7 +188,7 @@ export global Theme {
         if (kind == 2) { return #281D11; }
         if (kind == 3) { return #1F2127; }
         if (kind == 4) { return #11241B; }
-        if (kind == 5) { return #1A1C22; }
+        if (kind == 5) { return #1E1A2E; }
         if (kind == 6) { return accent-battery-soft; }
         if (kind == 7) { return #2A1515; }
         return transparent;
@@ -196,6 +196,7 @@ export global Theme {
 
     public pure function hex-border(kind: int) -> color {
         if (kind == 3) { return #3C404B; }
+        if (kind == 5) { return #443B68; }
         if (kind == 6) { return accent-battery-border; }
         if (kind == 7) { return #632D2A; }
         return transparent;
@@ -233,7 +234,7 @@ export global Theme {
     public pure function fan-mode-label(idx: int) -> string {
         if (idx == 0) { return "Otomatik"; }
         if (idx == 1) { return "Sessiz"; }
-        if (idx == 2) { return "Gelişmiş"; }
+        if (idx == 2) { return "Özel Eğri"; }
         return "Cooler Boost";
     }
 

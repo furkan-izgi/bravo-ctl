@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, HexRow, AuditLogRow } from "theme.slint";
 import { BentoCard, BentoButton } from "bento_controls.slint";
-import { IconShield, IconTerminal } from "icons.slint";
+import { IconShield, IconTerminal, IconCopy, IconCheck } from "icons.slint";
 
 component LegendDot inherits HorizontalLayout {
     in property <string> label;
@@ -58,7 +58,7 @@ component RegisterSummaryRow inherits Rectangle {
         spacing: 6px;
 
         Text {
-            width: 74px;
+            width: 60px;
             horizontal-stretch: 0;
             text: root.addr;
             color: #646870;
@@ -69,7 +69,6 @@ component RegisterSummaryRow inherits Rectangle {
         }
 
         Text {
-            width: 86px;
             horizontal-stretch: 0;
             text: root.label;
             color: #4E5158;
@@ -77,11 +76,11 @@ component RegisterSummaryRow inherits Rectangle {
             font-size: 11px;
             font-weight: 500;
             vertical-alignment: center;
-            overflow: elide;
         }
 
         Text {
             horizontal-stretch: 1;
+            min-width: 0px;
             text: root.value;
             color: root.val-color;
             font-family: Theme.font-mono;
@@ -124,48 +123,166 @@ export component DiagnosticsView inherits Rectangle {
     in property <bool> panel-od-enabled: false;
 
     callback refresh-now();
+    callback copy-ec-dump();
+    callback copy-audit-log();
+    callback restart-as-admin();
 
-    // Dark obsidian hex matrix helpers (WCAG AA tuned strictly for #101215)
-    pure function dark-hex-fg(kind: int, val: string) -> color {
-        if (kind == 1) { return #7AC2DE; }
-        if (kind == 2) { return #E29E4B; }
-        if (kind == 3) { return #D0D5DF; }
-        if (kind == 4) { return #54C28A; }
-        if (kind == 5) { return #D0D5DF; }
-        if (kind == 6) { return #B5C452; }
-        if (kind == 7) { return #E8746A; }
-        if (val == "00") { return #788090; }
-        return #A4AAB6;
+    private property <int> hovered-offset: -1;
+    private property <string> hovered-val: "";
+    private property <int> pinned-offset: -1;
+    private property <string> pinned-val: "";
+    private property <int> inspected-offset:
+        root.hovered-offset >= 0 ? root.hovered-offset : root.pinned-offset;
+    private property <string> inspected-val:
+        root.hovered-offset >= 0 ? root.hovered-val : root.pinned-val;
+
+    private property <bool> dump-copied: false;
+    private property <bool> log-copied: false;
+    private property <bool> can-copy-dump:
+        root.has-full-dump && root.ec-hex-rows.length > 0;
+
+    pure function hex-nibble(n: int) -> string {
+        if (n == 0) { return "0"; }
+        if (n == 1) { return "1"; }
+        if (n == 2) { return "2"; }
+        if (n == 3) { return "3"; }
+        if (n == 4) { return "4"; }
+        if (n == 5) { return "5"; }
+        if (n == 6) { return "6"; }
+        if (n == 7) { return "7"; }
+        if (n == 8) { return "8"; }
+        if (n == 9) { return "9"; }
+        if (n == 10) { return "A"; }
+        if (n == 11) { return "B"; }
+        if (n == 12) { return "C"; }
+        if (n == 13) { return "D"; }
+        if (n == 14) { return "E"; }
+        return "F";
     }
 
-    pure function dark-hex-bg(kind: int) -> color {
-        if (kind == 1) { return #102028; }
-        if (kind == 2) { return #261B11; }
-        if (kind == 3) { return #1E2129; }
-        if (kind == 4) { return #102219; }
-        if (kind == 5) { return #1A1D24; }
-        if (kind == 6) { return #222512; }
-        if (kind == 7) { return #281515; }
-        return transparent;
+    pure function format-hex-offset(off: int) -> string {
+        if (off < 0 || off > 255) {
+            return "0x--";
+        }
+        return "0x"
+            + root.hex-nibble(Math.round((off - Math.mod(off, 16)) / 16.0))
+            + root.hex-nibble(Math.mod(off, 16));
     }
 
-    pure function dark-hex-border(kind: int) -> color {
-        if (kind == 3) { return #383E4D; }
-        if (kind == 6) { return #565F26; }
-        if (kind == 7) { return #6E322E; }
-        return transparent;
+    pure function describe-ec-offset(off: int) -> string {
+        // 0x2E
+        if (off == 46) {
+            return "0x2E · Kamera (bit 1/3) & Panel OverDrive Kontrol";
+        }
+        // 0x30
+        if (off == 48) {
+            return "0x30 · Adaptör / Pil Durum Bayrakları";
+        }
+        // 0x38..0x4D
+        if (off >= 56 && off <= 77) {
+            return "0x38–0x4D · Akıllı Pil Telemetrisi (SOC, mV, mA, Kapasite, Sıcaklık)";
+        }
+        // 0x68
+        if (off == 104) {
+            return "0x68 · CPU Anlık Sıcaklık (°C)";
+        }
+        // 0x6A..0x70
+        if (off >= 106 && off <= 112) {
+            return "CPU Eğri Sıcaklık Eşikleri (P1–P7)";
+        }
+        // 0x71
+        if (off == 113) {
+            return "0x71 · CPU Fan Görev Yüzdesi (%)";
+        }
+        // 0x72..0x78
+        if (off >= 114 && off <= 120) {
+            return "CPU Eğri Fan Hızları (P1–P7, 0x78 = Termal Tavan)";
+        }
+        // 0x80
+        if (off == 128) {
+            return "0x80 · GPU Anlık Sıcaklık (°C)";
+        }
+        // 0x82..0x88
+        if (off >= 130 && off <= 136) {
+            return "GPU Eğri Sıcaklık Eşikleri (P1–P7)";
+        }
+        // 0x89
+        if (off == 137) {
+            return "0x89 · GPU Fan Görev Yüzdesi (%)";
+        }
+        // 0x8A..0x90
+        if (off >= 138 && off <= 144) {
+            return "GPU Eğri Fan Hızları (P1–P7, 0x90 = Termal Tavan)";
+        }
+        // 0x98
+        if (off == 152) {
+            return "0x98 · Cooler Boost Kontrol (bit 7 = Maksimum Devir)";
+        }
+        // 0xA0..0xBB
+        if (off >= 160 && off <= 187) {
+            return "0xA0–0xBB · EC Firmware İmzası ve Derleme Tarihi (ASCII)";
+        }
+        // 0xBF
+        if (off == 191) {
+            return "0xBF · Win ↔ Fn Tuş Takası (bit 4)";
+        }
+        // 0xCA..0xCB
+        if (off == 202 || off == 203) {
+            return "0xCA:0xCB · GPU Fan Takometre Sayacı (16-bit RPM)";
+        }
+        // 0xCC..0xCD
+        if (off == 204 || off == 205) {
+            return "0xCC:0xCD · CPU Fan Takometre Sayacı (16-bit RPM)";
+        }
+        // 0xD2 | 0xD4 | 0xD7
+        if (off == 210 || off == 212 || off == 215) {
+            return "YASAKLI G2 YAZMACI — Donanım güvenliği gereği yazma kalıcı olarak engelli";
+        }
+        // 0xEF
+        if (off == 239) {
+            return "0xEF · Pil Şarj Sınırı (0x80 + hedef %)";
+        }
+        // 0xF2
+        if (off == 242) {
+            return "0xF2 · Shift Güç Senaryosu (0xC0..0xC2 / 0xD2)";
+        }
+        // 0xF3
+        if (off == 243) {
+            return "0xF3 · Klavye Arka Işığı Seviyesi (0–3)";
+        }
+        // 0xF4
+        if (off == 244) {
+            return "0xF4 · Fan Kontrol Modu (Otomatik / Sessiz / Özel Eğri)";
+        }
+        return "Standart EC RAM adresi (üzerine gelerek veya tıklayarak inceleyin)";
     }
 
     background: transparent;
 
+    Timer {
+        interval: 1600ms;
+        running: root.dump-copied;
+        triggered() => {
+            root.dump-copied = false;
+        }
+    }
+
+    Timer {
+        interval: 1600ms;
+        running: root.log-copied;
+        triggered() => {
+            root.log-copied = false;
+        }
+    }
+
     flick := Flickable {
         width: parent.width;
         height: parent.height;
-        content-width: self.width;
-        content-height: max(self.height, 634px);
+        content-width: max(self.width, 864px);
+        content-height: max(self.height, 648px);
 
         VerticalLayout {
-            width: parent.width;
+            width: flick.content-width;
             height: flick.content-height;
             padding-left: 28px;
             padding-right: 28px;
@@ -230,10 +347,10 @@ export component DiagnosticsView inherits Rectangle {
                             Rectangle { width: 1px; height: 16px; background: #E2E1DC; }
                         }
 
-                        // WINIO driver status (falls back to backend-label when empty)
+                        // Active backend + WINIO driver status (BOTH always visible)
                         Text {
                             text: root.driver-status-label != ""
-                                ? root.driver-status-label
+                                ? (root.backend-label + " · " + root.driver-status-label)
                                 : root.backend-label;
                             color: #4E5158;
                             font-family: Theme.font-mono;
@@ -327,10 +444,12 @@ export component DiagnosticsView inherits Rectangle {
                 vertical-stretch: 1;
                 spacing: 16px;
 
-                // LEFT: Deep obsidian #0D0E10 EC RAM Dökümü (0x00 – 0xFF) — 612px for crisp 10.5px 16-col + ASCII
+                // LEFT: Deep obsidian #0D0E10 EC RAM Dökümü (0x00 – 0xFF) — responsive 520..624px
                 BentoCard {
-                    width: 612px;
-                    horizontal-stretch: 0;
+                    min-width: 520px;
+                    preferred-width: 600px;
+                    max-width: 628px;
+                    horizontal-stretch: 1.12;
                     border-radius: 20px;
                     bg: #0D0E10;
                     border-col: #1E2025;
@@ -338,10 +457,11 @@ export component DiagnosticsView inherits Rectangle {
 
                     VerticalLayout {
                         padding: 12px;
-                        spacing: 8px;
+                        spacing: 7px;
 
+                        // Header + Dökümü Kopyala
                         HorizontalLayout {
-                            height: 22px;
+                            height: 24px;
                             alignment: space-between;
                             spacing: 8px;
 
@@ -352,74 +472,219 @@ export component DiagnosticsView inherits Rectangle {
                                 font-size: 13.5px;
                                 font-weight: 600;
                                 vertical-alignment: center;
+                                overflow: elide;
                             }
 
-                            Text {
-                                text: root.has-full-dump ? "256 bayt" : "Kısıtlı";
-                                color: #8C93A2;
-                                font-family: Theme.font-mono;
-                                font-size: 10.5px;
-                                vertical-alignment: center;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: end;
+
+                                Text {
+                                    text: root.has-full-dump ? "256 bayt" : "Kısıtlı (WMI)";
+                                    color: #8C93A2;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    vertical-alignment: center;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+
+                                    Rectangle {
+                                        height: 24px;
+                                        border-radius: 7px;
+                                        border-width: 1px;
+                                        border-color: root.dump-copied
+                                            ? #54C28A66
+                                            : (dump-copy-ta.has-hover && root.can-copy-dump ? #3A3F4C : #252831);
+                                        background: root.dump-copied
+                                            ? #10241A
+                                            : (dump-copy-ta.has-hover && root.can-copy-dump ? #1F222A : #16171A);
+                                        opacity: root.can-copy-dump ? 1.0 : 0.42;
+
+                                        animate background, border-color { duration: 110ms; easing: ease-out; }
+
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 9px;
+                                            spacing: 5px;
+                                            alignment: center;
+
+                                            VerticalLayout {
+                                                alignment: center;
+                                                if !root.dump-copied: IconCopy {
+                                                    size: 11.5px;
+                                                    tint: #A4AAB6;
+                                                }
+                                                if root.dump-copied: IconCheck {
+                                                    size: 11.5px;
+                                                    tint: #54C28A;
+                                                }
+                                            }
+
+                                            Text {
+                                                text: root.dump-copied ? "Kopyalandı" : "Dökümü Kopyala";
+                                                color: root.dump-copied ? #54C28A : #DCE0E8;
+                                                font-family: Theme.font-body;
+                                                font-size: 10.5px;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        dump-copy-ta := TouchArea {
+                                            enabled: root.can-copy-dump;
+                                            mouse-cursor: root.can-copy-dump ? MouseCursor.pointer : MouseCursor.default;
+                                            clicked => {
+                                                if (root.can-copy-dump) {
+                                                    root.dump-copied = true;
+                                                    root.copy-ec-dump();
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 
                         // Dark legend row
                         HorizontalLayout {
                             height: 18px;
-                            spacing: 12px;
+                            spacing: 10px;
                             alignment: start;
 
                             LegendDot { label: "CPU"; swatch: #7AC2DE; }
                             LegendDot { label: "GPU"; swatch: #E29E4B; }
-                            LegendDot { label: "Kontrol"; swatch: #D0D5DF; }
+                            LegendDot { label: "Kontrol"; swatch: #D8DDE7; }
                             LegendDot { label: "RPM"; swatch: #54C28A; }
+                            LegendDot { label: "FW İmzası"; swatch: #B9A7F5; }
                             LegendDot { label: "Pil"; swatch: #B5C452; }
-                            LegendDot { label: "Yasak G2"; swatch: #E8746A; underline: true; }
+                            LegendDot { label: "Yasaklı (G2)"; swatch: #E8746A; underline: true; }
                         }
 
-                        // Crisp #101215 inner matrix area (all 16 rows unclipped inside 660px viewport)
-                        Rectangle {
+                        // Crisp #101215 inner matrix area — concentric 8px radius (20px outer - 12px padding)
+                        matrix-well := Rectangle {
                             vertical-stretch: 1;
-                            min-height: 452px;
-                            border-radius: 10px;
+                            min-height: 432px;
+                            border-radius: 8px;
                             background: #101215;
                             border-width: 1px;
                             border-color: #1E2025;
                             clip: true;
 
+                            // Non-elevated WMI fallback panel with capability summary + restart-as-admin CTA
                             if !root.has-full-dump || root.ec-hex-rows.length == 0: VerticalLayout {
                                 width: parent.width;
                                 height: parent.height;
                                 alignment: center;
                                 padding: 24px;
-                                spacing: 6px;
+                                spacing: 12px;
 
-                                Text {
-                                    text: "Tam 256-bayt EC RAM dökümü kullanılamıyor";
-                                    color: #F2F3F6;
-                                    font-family: Theme.font-display;
-                                    font-size: 13px;
-                                    font-weight: 600;
-                                    horizontal-alignment: center;
+                                VerticalLayout {
+                                    spacing: 5px;
+
+                                    Text {
+                                        text: "Tam 256-Bayt EC RAM Dökümü İçin Yönetici Yetkisi Gerekli";
+                                        color: #F2F3F6;
+                                        font-family: Theme.font-display;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+
+                                    Text {
+                                        text: "Şu an güvenli ACPI/WMI köprüsü üzerinden çalışıyorsunuz; temel telemetri ve kontroller etkindir.";
+                                        color: #8C93A2;
+                                        font-family: Theme.font-body;
+                                        font-size: 11px;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
                                 }
 
-                                Text {
-                                    text: "Ham EC bayt matrisini okumak için WINIO arka ucunun etkin ve yönetici yetkili olması gerekir.";
-                                    color: #8C93A2;
-                                    font-family: Theme.font-body;
-                                    font-size: 11px;
-                                    horizontal-alignment: center;
-                                    wrap: word-wrap;
+                                HorizontalLayout {
+                                    alignment: center;
+
+                                    Rectangle {
+                                        width: min(456px, max(220px, matrix-well.width - 48px));
+                                        border-radius: 8px;
+                                        border-width: 1px;
+                                        border-color: #22252E;
+                                        background: #15181E;
+
+                                        VerticalLayout {
+                                            padding: 12px;
+                                            spacing: 8px;
+
+                                            VerticalLayout {
+                                                spacing: 2px;
+
+                                                Text {
+                                                    text: "WMI Köprüsü (Standart Kullanıcı — Aktif)";
+                                                    color: #54C28A;
+                                                    font-family: Theme.font-mono;
+                                                    font-size: 10.5px;
+                                                    font-weight: 700;
+                                                }
+
+                                                Text {
+                                                    text: "CPU/GPU sıcaklıkları, RPM takometreleri, Shift güç senaryoları, Cooler Boost, pil şarj sınırı ve klavye ışığı doğrudan çalışır.";
+                                                    color: #A4AAB6;
+                                                    font-family: Theme.font-body;
+                                                    font-size: 10.5px;
+                                                    wrap: word-wrap;
+                                                }
+                                            }
+
+                                            Rectangle { height: 1px; background: #22252E; }
+
+                                            VerticalLayout {
+                                                spacing: 2px;
+
+                                                Text {
+                                                    text: "WINIO MMIO / Port I/O (Yönetici — Tam Erişim)";
+                                                    color: #7AC2DE;
+                                                    font-family: Theme.font-mono;
+                                                    font-size: 10.5px;
+                                                    font-weight: 700;
+                                                }
+
+                                                Text {
+                                                    text: "256-bayt (0x00–0xFF) canlı EC RAM matrisi, yazmaç çözümleyici ve 7-noktalı özel CPU/GPU fan eğrisi yazımı açılır.";
+                                                    color: #A4AAB6;
+                                                    font-family: Theme.font-body;
+                                                    font-size: 10.5px;
+                                                    wrap: word-wrap;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    alignment: center;
+
+                                    BentoButton {
+                                        label: "Yönetici Olarak Yeniden Başlat";
+                                        variant: 0;
+                                        btn-height: 32px;
+                                        pad-h: 16px;
+                                        font-sz: 11.5px;
+                                        clicked => {
+                                            root.restart-as-admin();
+                                        }
+                                    }
                                 }
                             }
 
                             if root.has-full-dump && root.ec-hex-rows.length > 0: VerticalLayout {
                                 width: parent.width;
                                 height: parent.height;
-                                padding-left: 9px;
-                                padding-right: 9px;
-                                padding-top: 10px;
-                                padding-bottom: 10px;
+                                padding-left: 7px;
+                                padding-right: 7px;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
                                 spacing: 1px;
                                 alignment: center;
 
@@ -428,39 +693,44 @@ export component DiagnosticsView inherits Rectangle {
                                     spacing: 0px;
 
                                     Text {
-                                        width: 36px;
+                                        width: 33px;
+                                        horizontal-stretch: 0;
                                         text: "ADDR";
                                         color: #8C93A2;
                                         font-family: Theme.font-mono;
-                                        font-size: 10.5px;
+                                        font-size: 10px;
                                         font-weight: 600;
                                         vertical-alignment: center;
                                     }
 
-                                    Rectangle { width: 4px; }
+                                    Rectangle { width: 3px; horizontal-stretch: 0; }
 
                                     HorizontalLayout {
+                                        horizontal-stretch: 1;
                                         spacing: 1px;
                                         for col in ["00","01","02","03","04","05","06","07","08","09","0A","0B","0C","0D","0E","0F"]: Text {
-                                            width: 24px;
+                                            horizontal-stretch: 1;
+                                            min-width: 19px;
+                                            preferred-width: 24px;
                                             text: col;
                                             color: #8C93A2;
                                             font-family: Theme.font-mono;
-                                            font-size: 10.5px;
+                                            font-size: 10px;
                                             font-weight: 600;
                                             horizontal-alignment: center;
                                             vertical-alignment: center;
                                         }
                                     }
 
-                                    Rectangle { width: 6px; }
+                                    Rectangle { width: 5px; horizontal-stretch: 0; }
 
                                     Text {
-                                        width: 118px;
+                                        width: 106px;
+                                        horizontal-stretch: 0;
                                         text: "ASCII";
                                         color: #8C93A2;
                                         font-family: Theme.font-mono;
-                                        font-size: 10.5px;
+                                        font-size: 10px;
                                         font-weight: 600;
                                         vertical-alignment: center;
                                     }
@@ -471,37 +741,56 @@ export component DiagnosticsView inherits Rectangle {
                                     background: #1E2025;
                                 }
 
-                                for row in root.ec-hex-rows: HorizontalLayout {
-                                    height: 24px;
+                                for row[row-idx] in root.ec-hex-rows: HorizontalLayout {
+                                    height: 23px;
                                     spacing: 0px;
 
                                     Text {
-                                        width: 36px;
+                                        width: 33px;
+                                        horizontal-stretch: 0;
                                         text: row.addr;
                                         color: #8C93A2;
                                         font-family: Theme.font-mono;
-                                        font-size: 10.5px;
+                                        font-size: 10px;
                                         vertical-alignment: center;
                                     }
 
-                                    Rectangle { width: 4px; }
+                                    Rectangle { width: 3px; horizontal-stretch: 0; }
 
                                     HorizontalLayout {
+                                        horizontal-stretch: 1;
                                         spacing: 1px;
-                                        for cell in row.cells: Rectangle {
-                                            width: 24px;
+
+                                        for cell[col-idx] in row.cells: cell-box := Rectangle {
+                                            private property <int> cell-off: row-idx * 16 + col-idx;
+                                            private property <bool> is-active-cell: root.inspected-offset == self.cell-off;
+                                            private property <bool> is-pinned-cell: root.pinned-offset == self.cell-off;
+                                            private property <bool> has-semantic-border:
+                                                cell.kind == 3 || cell.kind == 5 || cell.kind == 6 || cell.kind == 7;
+
+                                            horizontal-stretch: 1;
+                                            min-width: 19px;
+                                            preferred-width: 24px;
                                             height: 21px;
                                             border-radius: 3px;
-                                            background: root.dark-hex-bg(cell.kind);
-                                            border-width: cell.kind == 3 || cell.kind == 7 ? 1px : 0px;
-                                            border-color: root.dark-hex-border(cell.kind);
+                                            background: self.is-active-cell && cell.kind == 0
+                                                ? #222630
+                                                : Theme.hex-bg(cell.kind);
+                                            border-width: self.is-active-cell
+                                                ? 1.5px
+                                                : (self.has-semantic-border ? 1px : 0px);
+                                            border-color: self.is-active-cell
+                                                ? (self.is-pinned-cell ? #DCEB42 : #F2F3F6)
+                                                : Theme.hex-border(cell.kind);
 
                                             Text {
                                                 text: cell.value;
-                                                color: root.dark-hex-fg(cell.kind, cell.value);
+                                                color: cell-box.is-active-cell && cell.kind == 0
+                                                    ? #F2F3F6
+                                                    : Theme.hex-fg(cell.kind, cell.value);
                                                 font-family: Theme.font-mono;
-                                                font-size: 10.5px;
-                                                font-weight: cell.kind > 0 ? 700 : 400;
+                                                font-size: 10px;
+                                                font-weight: (cell.kind > 0 || cell-box.is-active-cell) ? 700 : 400;
                                                 horizontal-alignment: center;
                                                 vertical-alignment: center;
                                             }
@@ -509,38 +798,125 @@ export component DiagnosticsView inherits Rectangle {
                                             if cell.kind == 7: Rectangle {
                                                 x: 2px;
                                                 y: parent.height - 2px;
-                                                width: parent.width - 4px;
+                                                width: max(0px, parent.width - 4px);
                                                 height: 1.5px;
                                                 background: #E8746A;
+                                            }
+
+                                            cell-ta := TouchArea {
+                                                private property <bool> is-hovered: self.has-hover;
+                                                mouse-cursor: MouseCursor.pointer;
+                                                changed is-hovered => {
+                                                    if (self.is-hovered) {
+                                                        root.hovered-offset = cell-box.cell-off;
+                                                        root.hovered-val = cell.value;
+                                                    } else if (root.hovered-offset == cell-box.cell-off) {
+                                                        root.hovered-offset = -1;
+                                                    }
+                                                }
+                                                clicked => {
+                                                    if (root.pinned-offset == cell-box.cell-off) {
+                                                        root.pinned-offset = -1;
+                                                        root.pinned-val = "";
+                                                    } else {
+                                                        root.pinned-offset = cell-box.cell-off;
+                                                        root.pinned-val = cell.value;
+                                                    }
+                                                }
                                             }
                                         }
                                     }
 
-                                    Rectangle { width: 6px; }
+                                    Rectangle { width: 5px; horizontal-stretch: 0; }
 
                                     Text {
-                                        width: 118px;
+                                        width: 106px;
+                                        horizontal-stretch: 0;
                                         text: row.ascii;
                                         color: #A4AAB6;
                                         font-family: Theme.font-mono;
-                                        font-size: 10.5px;
+                                        font-size: 10px;
                                         vertical-alignment: center;
                                         overflow: elide;
                                     }
                                 }
                             }
                         }
+
+                        // 1-line JetBrains Mono EC Yazmaç Çözümleyici footer bar
+                        Rectangle {
+                            height: 28px;
+                            vertical-stretch: 0;
+                            border-radius: 8px;
+                            background: #14171C;
+                            border-width: 1px;
+                            border-color: (root.inspected-offset == 210 || root.inspected-offset == 212 || root.inspected-offset == 215)
+                                ? #632D2A
+                                : #22252E;
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 7px;
+
+                                if root.inspected-offset >= 0: Text {
+                                    horizontal-stretch: 0;
+                                    text: root.format-hex-offset(root.inspected-offset) + " = 0x" + root.inspected-val;
+                                    color: (root.inspected-offset == 210 || root.inspected-offset == 212 || root.inspected-offset == 215)
+                                        ? #E8746A
+                                        : #F2F3F6;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+
+                                if root.inspected-offset >= 0: Text {
+                                    horizontal-stretch: 0;
+                                    text: "·";
+                                    color: #6E7585;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    vertical-alignment: center;
+                                }
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text: root.inspected-offset >= 0
+                                        ? root.describe-ec-offset(root.inspected-offset)
+                                        : "EC Yazmaç Çözümleyici · Hücrelerin üzerine gelerek veya tıklayarak adresi inceleyin";
+                                    color: (root.inspected-offset == 210 || root.inspected-offset == 212 || root.inspected-offset == 215)
+                                        ? #E8746A
+                                        : (root.inspected-offset >= 0 ? #C8CDD8 : #8C93A2);
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                if root.pinned-offset >= 0 && root.inspected-offset == root.pinned-offset: Text {
+                                    horizontal-stretch: 0;
+                                    text: "SABİT";
+                                    color: #DCEB42;
+                                    font-family: Theme.font-mono;
+                                    font-size: 9.5px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
                     }
                 }
 
-                // RIGHT COLUMN: Pure white Canlı Register Özeti + İşlem Günlüğü
+                // RIGHT COLUMN: Pure white Canlı EC Yazmaç Özeti + Donanım Yazma Günlüğü
                 VerticalLayout {
-                    horizontal-stretch: 1;
+                    horizontal-stretch: 1.0;
                     preferred-width: 0px;
-                    min-width: 0px;
+                    min-width: 312px;
                     spacing: 16px;
 
-                    // Top: Canlı Register Özeti
+                    // Top: Canlı EC Yazmaç Özeti
                     BentoCard {
                         vertical-stretch: 0;
                         min-width: 0px;
@@ -558,7 +934,7 @@ export component DiagnosticsView inherits Rectangle {
                                 alignment: start;
 
                                 Text {
-                                    text: "Canlı Register Özeti";
+                                    text: "Canlı EC Yazmaç Özeti";
                                     color: #141518;
                                     font-family: Theme.font-display;
                                     font-size: 13.5px;
@@ -602,7 +978,7 @@ export component DiagnosticsView inherits Rectangle {
                                 RegisterSummaryRow {
                                     idx: 4;
                                     addr: "0x98";
-                                    label: "Boost";
+                                    label: "Cooler Boost";
                                     value: root.cooler-boost ? "Aktif" : "Kapalı";
                                     val-color: root.cooler-boost ? Theme.accent-crimson : #4E5158;
                                 }
@@ -623,15 +999,15 @@ export component DiagnosticsView inherits Rectangle {
                                 RegisterSummaryRow {
                                     idx: 7;
                                     addr: "0x2E";
-                                    label: "Kamera/OD";
+                                    label: "Kamera / OverDrive";
                                     value: (root.webcam-enabled ? "Açık" : "Kapalı") + " / " + (root.panel-od-enabled ? "Açık" : "Kapalı");
                                     val-color: #141518;
                                 }
                                 RegisterSummaryRow {
                                     idx: 8;
                                     addr: "0xBF/0xF3";
-                                    label: "Klavye";
-                                    value: (root.win-fn-swapped ? "Ters" : "Std") + " · Işık " + root.kb-backlight + "/3";
+                                    label: "Fn/Win · Işık";
+                                    value: (root.win-fn-swapped ? "Takaslı · Işık " : "Standart · Işık ") + root.kb-backlight + "/3";
                                     val-color: #4E5158;
                                 }
                                 RegisterSummaryRow {
@@ -645,7 +1021,7 @@ export component DiagnosticsView inherits Rectangle {
                         }
                     }
 
-                    // Bottom: İşlem Günlüğü
+                    // Bottom: Donanım Yazma Günlüğü
                     BentoCard {
                         vertical-stretch: 1;
                         min-width: 0px;
@@ -660,7 +1036,7 @@ export component DiagnosticsView inherits Rectangle {
                             spacing: 8px;
 
                             HorizontalLayout {
-                                height: 20px;
+                                height: 24px;
                                 alignment: space-between;
                                 spacing: 8px;
 
@@ -674,21 +1050,43 @@ export component DiagnosticsView inherits Rectangle {
                                     }
 
                                     Text {
-                                        text: "İşlem Günlüğü";
+                                        text: "Donanım Yazma Günlüğü";
                                         color: #141518;
                                         font-family: Theme.font-display;
                                         font-size: 13.5px;
                                         font-weight: 600;
                                         vertical-alignment: center;
+                                        overflow: elide;
                                     }
                                 }
 
-                                Text {
-                                    text: root.audit-rows.length + " kayıt";
-                                    color: #646870;
-                                    font-family: Theme.font-mono;
-                                    font-size: 10.5px;
-                                    vertical-alignment: center;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: end;
+
+                                    Text {
+                                        text: root.audit-rows.length + " kayıt";
+                                        color: #646870;
+                                        font-family: Theme.font-mono;
+                                        font-size: 10.5px;
+                                        vertical-alignment: center;
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        BentoButton {
+                                            label: root.log-copied ? "Kopyalandı" : "Günlüğü Kopyala";
+                                            variant: 0;
+                                            enabled: root.audit-rows.length > 0;
+                                            btn-height: 24px;
+                                            pad-h: 9px;
+                                            font-sz: 10.5px;
+                                            clicked => {
+                                                root.log-copied = true;
+                                                root.copy-audit-log();
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -714,19 +1112,19 @@ export component DiagnosticsView inherits Rectangle {
                                         }
 
                                         HorizontalLayout {
-                                            padding-left: 8px;
-                                            padding-right: 8px;
+                                            padding-left: 6px;
+                                            padding-right: 6px;
                                             spacing: 6px;
 
-                                            Text { width: 62px; horizontal-stretch: 0; text: "SAAT"; color: #646870; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 700; vertical-alignment: center; }
-                                            Text { width: 58px; horizontal-stretch: 0; text: "ARAYÜZ"; color: #646870; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 700; vertical-alignment: center; }
-                                            Text { width: 52px; horizontal-stretch: 0; text: "REG"; color: #646870; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 700; vertical-alignment: center; }
+                                            Text { width: 56px; horizontal-stretch: 0; text: "SAAT"; color: #646870; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 700; vertical-alignment: center; }
+                                            Text { width: 52px; horizontal-stretch: 0; text: "ARAYÜZ"; color: #646870; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 700; vertical-alignment: center; }
+                                            Text { width: 46px; horizontal-stretch: 0; text: "REG"; color: #646870; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 700; vertical-alignment: center; }
                                             Text { horizontal-stretch: 1; text: "DEĞİŞİM"; color: #646870; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 700; vertical-alignment: center; }
-                                            Text { width: 68px; horizontal-stretch: 0; text: "DURUM"; color: #646870; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                            Text { width: 64px; horizontal-stretch: 0; text: "DURUM"; color: #646870; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                                         }
                                     }
 
-                                    // Dot-free borderless Kayıt Beklemede empty state
+                                    // Empty state: Henüz Yazma İşlemi Yok
                                     if root.audit-rows.length == 0: VerticalLayout {
                                         vertical-stretch: 1;
                                         alignment: center;
@@ -737,7 +1135,7 @@ export component DiagnosticsView inherits Rectangle {
                                         spacing: 6px;
 
                                         Text {
-                                            text: "Kayıt Beklemede";
+                                            text: "Henüz Yazma İşlemi Yok";
                                             color: #141518;
                                             font-family: Theme.font-display;
                                             font-size: 12.5px;
@@ -775,16 +1173,16 @@ export component DiagnosticsView inherits Rectangle {
                                             background: Math.mod(idx, 2) == 0 ? #F8F7F4 : #FFFFFF;
 
                                             Rectangle {
-                                                x: 8px;
+                                                x: 6px;
                                                 y: parent.height - 1px;
-                                                width: max(0px, parent.width - 16px);
+                                                width: max(0px, parent.width - 12px);
                                                 height: 1px;
                                                 background: #ECEBE6;
                                             }
 
                                             VerticalLayout {
-                                                padding-left: 8px;
-                                                padding-right: 8px;
+                                                padding-left: 6px;
+                                                padding-right: 6px;
                                                 padding-top: 3px;
                                                 padding-bottom: 3px;
                                                 spacing: 2px;
@@ -793,13 +1191,13 @@ export component DiagnosticsView inherits Rectangle {
                                                 HorizontalLayout {
                                                     spacing: 6px;
 
-                                                    Text { width: 62px; horizontal-stretch: 0; text: entry.time; color: #646870; font-family: Theme.font-mono; font-size: 10.5px; vertical-alignment: center; overflow: elide; }
-                                                    Text { width: 58px; horizontal-stretch: 0; text: entry.backend; color: #4E5158; font-family: Theme.font-mono; font-size: 10.5px; vertical-alignment: center; overflow: elide; }
-                                                    Text { width: 52px; horizontal-stretch: 0; text: entry.reg; color: Theme.accent-cpu; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 700; vertical-alignment: center; overflow: elide; }
-                                                    Text { horizontal-stretch: 1; text: entry.delta; color: #141518; font-family: Theme.font-mono; font-size: 10.5px; vertical-alignment: center; overflow: elide; }
+                                                    Text { width: 56px; horizontal-stretch: 0; text: entry.time; color: #646870; font-family: Theme.font-mono; font-size: 10.5px; vertical-alignment: center; overflow: elide; }
+                                                    Text { width: 52px; horizontal-stretch: 0; text: entry.backend; color: #4E5158; font-family: Theme.font-mono; font-size: 10.5px; vertical-alignment: center; overflow: elide; }
+                                                    Text { width: 46px; horizontal-stretch: 0; text: entry.reg; color: Theme.accent-cpu; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 700; vertical-alignment: center; overflow: elide; }
+                                                    Text { horizontal-stretch: 1; min-width: 0px; text: entry.delta; color: #141518; font-family: Theme.font-mono; font-size: 10.5px; vertical-alignment: center; overflow: elide; }
 
                                                     VerticalLayout {
-                                                        width: 68px;
+                                                        width: 64px;
                                                         horizontal-stretch: 0;
                                                         alignment: center;
 
@@ -845,5 +1243,22 @@ export component DiagnosticsView inherits Rectangle {
                 }
             }
         }
+    }
+
+    // Subtle 3px right-edge vertical scrollbar indicator when viewport overflows
+    if flick.content-height > flick.height: Rectangle {
+        private property <length> track-pad: 10px;
+        private property <length> track-h: max(24px, parent.height - 2 * self.track-pad);
+        private property <float> vis-ratio: Math.clamp(flick.height / max(1px, flick.content-height), 0.12, 1.0);
+        private property <length> thumb-h: max(24px, self.track-h * self.vis-ratio);
+        private property <length> max-scroll: max(1px, flick.content-height - flick.height);
+        private property <float> scroll-ratio: Math.clamp((-flick.content-y) / self.max-scroll, 0.0, 1.0);
+
+        x: parent.width - 7px;
+        y: self.track-pad + (self.track-h - self.thumb-h) * self.scroll-ratio;
+        width: 3px;
+        height: self.thumb-h;
+        border-radius: 1.5px;
+        background: #1415182E;
     }
 }

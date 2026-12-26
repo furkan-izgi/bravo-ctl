@@ -25,11 +25,11 @@ component EditorialPillSegment inherits Rectangle {
         : (ta.has-hover && root.enabled ? #ECEBE6 : transparent);
     opacity: root.enabled ? 1.0 : 0.45;
 
-    animate background { duration: 110ms; easing: ease-out; }
+    animate background { duration: 110ms; easing: cubic-bezier(0.23, 1.0, 0.32, 1.0); }
 
     HorizontalLayout {
-        padding-left: 9px;
-        padding-right: 9px;
+        padding-left: 8px;
+        padding-right: 8px;
         alignment: center;
 
         Text {
@@ -46,6 +46,8 @@ component EditorialPillSegment inherits Rectangle {
     }
 
     ta := TouchArea {
+        y: -5px;
+        height: root.item-height + 10px;
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => {
@@ -72,8 +74,7 @@ component HairlineTogglePill inherits Rectangle {
         ? (touch.has-hover ? #25272C : #111214)
         : (touch.has-hover ? #BDBBB3 : #D2D0CA);
 
-    animate background { duration: 110ms; easing: ease-out; }
-    animate border-color { duration: 110ms; easing: ease-out; }
+    animate background, border-color { duration: 110ms; easing: cubic-bezier(0.23, 1.0, 0.32, 1.0); }
 
     HorizontalLayout {
         padding-left: 11px;
@@ -100,11 +101,13 @@ component HairlineTogglePill inherits Rectangle {
             font-size: 10.5px;
             font-weight: root.active ? 600 : 500;
             vertical-alignment: center;
-            animate color { duration: 110ms; easing: ease-out; }
+            animate color { duration: 110ms; easing: cubic-bezier(0.23, 1.0, 0.32, 1.0); }
         }
     }
 
     touch := TouchArea {
+        y: -4px;
+        height: 36px;
         mouse-cursor: pointer;
         clicked => {
             root.clicked();
@@ -118,40 +121,82 @@ component StepButton inherits Rectangle {
 
     callback clicked();
 
-    width: 24px;
-    height: 24px;
-    border-radius: 7px;
-    background: !root.enabled
-        ? #F8F7F4
-        : (touch.pressed ? #ECEBE6 : (touch.has-hover ? #F8F7F4 : #FFFFFF));
-    border-width: 1px;
-    border-color: !root.enabled
-        ? #E6E5DF
-        : (touch.has-hover ? #B6B4AC : #D2D0CA);
+    private property <int> hold-ticks: 0;
+    private property <bool> did-repeat: false;
+    private property <bool> is-pressed: touch.pressed && root.enabled;
+
+    width: 28px;
+    height: 28px;
+    background: transparent;
     opacity: root.enabled ? 1.0 : 0.48;
 
-    animate background { duration: 100ms; easing: ease-out; }
+    Timer {
+        interval: 85ms;
+        running: touch.pressed && root.enabled;
+        triggered() => {
+            root.hold-ticks += 1;
+            if (root.hold-ticks >= 4 && root.enabled) {
+                root.did-repeat = true;
+                root.clicked();
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.is-pressed ? 0.5px : 0px;
+        y: root.is-pressed ? 0.5px : 0px;
+        width: parent.width - (root.is-pressed ? 1px : 0px);
+        height: parent.height - (root.is-pressed ? 1px : 0px);
+        border-radius: 8px;
+        background: !root.enabled
+            ? #F8F7F4
+            : (touch.pressed ? #ECEBE6 : (touch.has-hover ? #F8F7F4 : #FFFFFF));
+        border-width: 1px;
+        border-color: !root.enabled
+            ? #E6E5DF
+            : (touch.has-hover ? #B6B4AC : #D2D0CA);
+
+        animate x, y, width, height, background, border-color {
+            duration: 110ms;
+            easing: cubic-bezier(0.23, 1.0, 0.32, 1.0);
+        }
+    }
 
     VerticalLayout {
         alignment: center;
         HorizontalLayout {
             alignment: center;
             if root.is-plus: IconPlus {
-                size: 11px;
+                size: 12px;
                 tint: root.enabled ? #141518 : #646870;
             }
             if !root.is-plus: IconMinus {
-                size: 11px;
+                size: 12px;
                 tint: root.enabled ? #141518 : #646870;
             }
         }
     }
 
+    // 34x34px touch target
     touch := TouchArea {
+        x: -3px;
+        y: -3px;
+        width: 34px;
+        height: 34px;
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
+        pointer-event(ev) => {
+            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
+                root.hold-ticks = 0;
+                root.did-repeat = false;
+            }
+        }
         clicked => {
-            root.clicked();
+            if (root.enabled && !root.did-repeat) {
+                root.clicked();
+            }
+            root.did-repeat = false;
+            root.hold-ticks = 0;
         }
     }
 }
@@ -160,23 +205,26 @@ component CurveBandSlot inherits Rectangle {
     in property <string> band-label;
     in property <int> temp-value;
     in property <int> speed-value;
+    in property <bool> compare-mode: false;
+    in property <int> cpu-temp-value: 0;
+    in property <int> gpu-temp-value: 0;
+    in property <int> cpu-speed-value: 0;
+    in property <int> gpu-speed-value: 0;
     in property <bool> selected: false;
     in property <bool> is-hw-pt7: false;
     in property <color> active-speed-accent: #7AC2DE;
     in property <color> inactive-speed-accent: #4E5158;
-    in property <bool> dimmed: false;
 
     callback clicked();
 
     vertical-stretch: 1;
-    opacity: root.dimmed ? 0.55 : 1.0;
     border-radius: 10px;
     background: root.selected
         ? #111214
         : (touch.has-hover ? #ECEBE6 : #F8F7F4);
     border-width: 0px;
 
-    animate background { duration: 110ms; easing: ease-out; }
+    animate background { duration: 110ms; easing: cubic-bezier(0.23, 1.0, 0.32, 1.0); }
 
     VerticalLayout {
         padding-top: 3px;
@@ -190,29 +238,34 @@ component CurveBandSlot inherits Rectangle {
                 ? (root.is-hw-pt7 ? #E8746A : #D0D5DF)
                 : (root.is-hw-pt7 ? #C43D33 : #646870);
             font-family: Theme.font-mono;
-            font-size: 10.5px;
+            font-size: 10px;
             font-weight: 700;
             horizontal-alignment: center;
         }
 
         Text {
-            text: root.temp-value + "°C";
+            text: (!root.compare-mode || root.cpu-temp-value == root.gpu-temp-value)
+                ? (root.temp-value + "°C")
+                : (root.cpu-temp-value + "/" + root.gpu-temp-value + "°");
             color: root.selected ? #FFFFFF : #141518;
             font-family: Theme.font-mono;
-            font-size: 11px;
+            font-size: root.compare-mode && root.cpu-temp-value != root.gpu-temp-value ? 9.5px : 11px;
             font-weight: 600;
             horizontal-alignment: center;
         }
 
         Text {
-            text: "%" + root.speed-value;
+            text: root.compare-mode
+                ? ("C:%" + root.cpu-speed-value + " G:%" + root.gpu-speed-value)
+                : ("%" + root.speed-value);
             color: root.selected
-                ? (root.is-hw-pt7 ? #E8746A : root.active-speed-accent)
+                ? (root.is-hw-pt7 ? #E8746A : (root.compare-mode ? #D8E0EC : root.active-speed-accent))
                 : (root.is-hw-pt7 ? #C43D33 : root.inactive-speed-accent);
             font-family: Theme.font-mono;
-            font-size: 10.5px;
+            font-size: root.compare-mode ? 8.8px : 10.5px;
             font-weight: 600;
             horizontal-alignment: center;
+            overflow: elide;
         }
     }
 
@@ -227,23 +280,57 @@ component CurveBandSlot inherits Rectangle {
 component SavedProfileChip inherits Rectangle {
     in property <string> name;
     in property <bool> active: false;
+    in property <bool> driving: true;
 
     callback applied();
     callback removed();
 
+    private property <bool> confirm-delete: false;
+    private property <bool> active-driving: root.active && root.driving;
+    private property <bool> active-standby: root.active && !root.driving;
+
+    width: Math.clamp(
+        name-measure.preferred-width + (root.active ? 26px : 16px) + (root.confirm-delete ? 40px : 24px),
+        90px,
+        184px
+    );
     height: 30px;
-    min-width: 0px;
-    border-radius: 8px;
-    background: root.active
+    horizontal-stretch: 0;
+    border-radius: 9px;
+    background: root.active-driving
         ? #111214
-        : (apply-touch.has-hover || del-touch.has-hover ? #ECEBE6 : #F8F7F4);
+        : (root.active-standby
+            ? (apply-touch.has-hover ? #E5E3DC : #ECEBE5)
+            : (apply-touch.has-hover || del-touch.has-hover ? #ECEBE6 : #F8F7F4));
     border-width: 1px;
-    border-color: root.active
+    border-color: root.active-driving
         ? #111214
-        : (apply-touch.has-hover || del-touch.has-hover ? #D2D0CA : #E6E5DF);
+        : (root.active-standby
+            ? #B8B6AE
+            : (apply-touch.has-hover || del-touch.has-hover ? #D2D0CA : #E6E5DF));
     clip: true;
 
-    animate background { duration: 110ms; easing: ease-out; }
+    animate width, background, border-color {
+        duration: 120ms;
+        easing: cubic-bezier(0.23, 1.0, 0.32, 1.0);
+    }
+
+    Timer {
+        interval: 3000ms;
+        running: root.confirm-delete;
+        triggered() => {
+            root.confirm-delete = false;
+        }
+    }
+
+    // Hidden exact label width probe so Flickable gets deterministic chip width
+    name-measure := Text {
+        visible: false;
+        text: root.name;
+        font-family: Theme.font-body;
+        font-size: 10.5px;
+        font-weight: root.active ? 600 : 500;
+    }
 
     HorizontalLayout {
         spacing: 0px;
@@ -254,15 +341,28 @@ component SavedProfileChip inherits Rectangle {
             background: transparent;
 
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 4px;
+                padding-left: 9px;
+                padding-right: 5px;
+                spacing: 5px;
                 alignment: start;
+
+                if root.active: VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 0;
+
+                    Rectangle {
+                        width: 5px;
+                        height: 5px;
+                        border-radius: 2.5px;
+                        background: root.driving ? Theme.accent-citron : #8A8E98;
+                    }
+                }
 
                 Text {
                     horizontal-stretch: 1;
                     min-width: 0px;
                     text: root.name;
-                    color: root.active ? #FFFFFF : #141518;
+                    color: root.active-driving ? #FFFFFF : #141518;
                     font-family: Theme.font-body;
                     font-size: 10.5px;
                     font-weight: root.active ? 600 : 500;
@@ -272,37 +372,66 @@ component SavedProfileChip inherits Rectangle {
             }
 
             apply-touch := TouchArea {
+                y: -2px;
+                height: 34px;
                 mouse-cursor: pointer;
                 clicked => {
+                    root.confirm-delete = false;
                     root.applied();
                 }
             }
         }
 
         Rectangle {
-            width: 22px;
+            width: root.confirm-delete ? 38px : 24px;
             height: parent.height;
-            background: del-touch.has-hover
-                ? (root.active ? #2A2D34 : #E2E1DC)
-                : transparent;
+            background: root.confirm-delete
+                ? (del-touch.has-hover ? #A92D24 : #B83228)
+                : (del-touch.has-hover
+                    ? (root.active-driving ? #2A2D34 : #E0DFD9)
+                    : transparent);
 
-            VerticalLayout {
+            animate width, background {
+                duration: 120ms;
+                easing: cubic-bezier(0.23, 1.0, 0.32, 1.0);
+            }
+
+            if !root.confirm-delete: VerticalLayout {
                 alignment: center;
                 HorizontalLayout {
                     alignment: center;
                     IconClose {
                         size: 9px;
                         tint: del-touch.has-hover
-                            ? (root.active ? #E8746A : #C43D33)
-                            : (root.active ? #D0D5DF : #646870);
+                            ? (root.active-driving ? #E8746A : #C43D33)
+                            : (root.active-driving ? #D0D5DF : #646870);
                     }
                 }
             }
 
+            if root.confirm-delete: Text {
+                width: parent.width;
+                height: parent.height;
+                text: "Sil?";
+                color: #FFFFFF;
+                font-family: Theme.font-body;
+                font-size: 10px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
             del-touch := TouchArea {
+                y: -2px;
+                height: 34px;
                 mouse-cursor: pointer;
                 clicked => {
-                    root.removed();
+                    if (root.confirm-delete) {
+                        root.confirm-delete = false;
+                        root.removed();
+                    } else {
+                        root.confirm-delete = true;
+                    }
                 }
             }
         }
@@ -345,6 +474,11 @@ export component CurvesView inherits Rectangle {
     callback apply-custom-profile(string);
     callback delete-custom-profile(string);
 
+    private property <bool> compact-h: root.height < 620px;
+    private property <bool> confirm-factory: false;
+    private property <string> last-applied-profile-name: "";
+    private property <bool> ec-synced: !root.curve-dirty && root.active-fan-mode == 2;
+
     property <bool> is-compare: root.curve-target == 2;
     property <color> light-active-accent: root.curve-target == 1 ? Theme.accent-gpu : Theme.accent-cpu;
     property <color> dark-active-accent: root.curve-target == 1 ? #E29E4B : #7AC2DE;
@@ -352,24 +486,69 @@ export component CurvesView inherits Rectangle {
     property <bool> has-selected: root.selected-point >= 0 && root.selected-point < root.active-points.length;
     property <int> sel-temp: root.has-selected ? root.active-points[root.selected-point].temp : 0;
     property <int> sel-speed: root.has-selected ? root.active-points[root.selected-point].speed : 0;
+    property <int> sel-cpu-speed: (root.selected-point >= 0 && root.selected-point < root.cpu-curve-points.length)
+        ? root.cpu-curve-points[root.selected-point].speed
+        : 0;
+    property <int> sel-gpu-speed: (root.selected-point >= 0 && root.selected-point < root.gpu-curve-points.length)
+        ? root.gpu-curve-points[root.selected-point].speed
+        : 0;
+    property <int> sel-min-temp: !root.has-selected || root.selected-point <= 0
+        ? 10
+        : Math.max(10, root.active-points[root.selected-point - 1].temp + 1);
+    property <int> sel-max-temp: !root.has-selected || root.selected-point >= 6 || (root.selected-point + 1 >= root.active-points.length)
+        ? 100
+        : Math.min(100, root.active-points[root.selected-point + 1].temp - 1);
     property <bool> sel-is-pt7: root.has-selected
         ? root.active-points[root.selected-point].is-hw-pt7
         : (root.selected-point == 6);
-    property <int> clamped-sel-temp: max(10, min(100, root.sel-temp));
-    property <int> clamped-sel-speed: max(0, min(100, root.sel-speed));
+    property <int> clamped-sel-temp: Math.clamp(root.sel-temp, 10, 100);
+    property <int> clamped-sel-speed: Math.clamp(root.sel-speed, 0, 100);
+
+    pure function is-profile-selected(prof: CustomProfileItem) -> bool {
+        return prof.active || (root.active-profile-id != "" && prof.id == root.active-profile-id);
+    }
+
+    pure function selected-profile-name() -> string {
+        if (root.custom-profiles.length > 0 && root.is-profile-selected(root.custom-profiles[0])) { return root.custom-profiles[0].name; }
+        if (root.custom-profiles.length > 1 && root.is-profile-selected(root.custom-profiles[1])) { return root.custom-profiles[1].name; }
+        if (root.custom-profiles.length > 2 && root.is-profile-selected(root.custom-profiles[2])) { return root.custom-profiles[2].name; }
+        if (root.custom-profiles.length > 3 && root.is-profile-selected(root.custom-profiles[3])) { return root.custom-profiles[3].name; }
+        if (root.custom-profiles.length > 4 && root.is-profile-selected(root.custom-profiles[4])) { return root.custom-profiles[4].name; }
+        if (root.custom-profiles.length > 5 && root.is-profile-selected(root.custom-profiles[5])) { return root.custom-profiles[5].name; }
+        if (root.custom-profiles.length > 6 && root.is-profile-selected(root.custom-profiles[6])) { return root.custom-profiles[6].name; }
+        if (root.custom-profiles.length > 7 && root.is-profile-selected(root.custom-profiles[7])) { return root.custom-profiles[7].name; }
+        if (root.custom-profiles.length > 8 && root.is-profile-selected(root.custom-profiles[8])) { return root.custom-profiles[8].name; }
+        if (root.custom-profiles.length > 9 && root.is-profile-selected(root.custom-profiles[9])) { return root.custom-profiles[9].name; }
+        if (root.custom-profiles.length > 10 && root.is-profile-selected(root.custom-profiles[10])) { return root.custom-profiles[10].name; }
+        if (root.custom-profiles.length > 11 && root.is-profile-selected(root.custom-profiles[11])) { return root.custom-profiles[11].name; }
+        if (root.active-profile-id != "" && root.last-applied-profile-name != "") { return root.last-applied-profile-name; }
+        return "";
+    }
+
+    property <string> active-prof-name: root.selected-profile-name();
+    property <bool> has-active-profile: root.active-profile-id != "" || root.active-prof-name != "";
 
     background: transparent;
+
+    Timer {
+        interval: 3000ms;
+        running: root.confirm-factory;
+        triggered() => {
+            root.confirm-factory = false;
+        }
+    }
 
     VerticalLayout {
         padding-left: 28px;
         padding-right: 28px;
-        padding-top: 10px;
-        padding-bottom: 20px;
-        spacing: 16px;
+        padding-top: root.compact-h ? 6px : 10px;
+        padding-bottom: root.compact-h ? 12px : 20px;
+        spacing: root.compact-h ? 10px : 16px;
 
-        // Top Editorial White Toolbar (46px)
+        // Top Editorial White Toolbar (42px compact / 46px spacious)
         BentoCard {
-            height: 46px;
+            height: root.compact-h ? 42px : 46px;
+            vertical-stretch: 0;
             border-radius: 16px;
             bg: #FFFFFF;
             border-col: #E6E5DF;
@@ -439,7 +618,7 @@ export component CurvesView inherits Rectangle {
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
-                            width: 266px;
+                            width: 284px;
                             height: 32px;
                             border-radius: 16px;
                             background: #F3F2EE;
@@ -451,7 +630,7 @@ export component CurvesView inherits Rectangle {
                                 spacing: 2px;
 
                                 EditorialPillSegment {
-                                    horizontal-stretch: 1.0;
+                                    horizontal-stretch: 0.92;
                                     label: "Oto";
                                     active: !root.cooler-boost && root.active-fan-mode == 0;
                                     item-height: 24px;
@@ -459,7 +638,7 @@ export component CurvesView inherits Rectangle {
                                 }
 
                                 EditorialPillSegment {
-                                    horizontal-stretch: 1.08;
+                                    horizontal-stretch: 1.05;
                                     label: "Sessiz";
                                     active: !root.cooler-boost && root.active-fan-mode == 1;
                                     item-height: 24px;
@@ -467,15 +646,15 @@ export component CurvesView inherits Rectangle {
                                 }
 
                                 EditorialPillSegment {
-                                    horizontal-stretch: 1.32;
-                                    label: "Gelişmiş";
+                                    horizontal-stretch: 1.48;
+                                    label: "Özel Eğri";
                                     active: !root.cooler-boost && root.active-fan-mode == 2;
                                     item-height: 24px;
                                     clicked => { root.select-fan-mode(2); }
                                 }
 
                                 EditorialPillSegment {
-                                    horizontal-stretch: 1.05;
+                                    horizontal-stretch: 1.02;
                                     label: "Boost";
                                     active: root.cooler-boost;
                                     active-bg: #C43D33;
@@ -488,7 +667,7 @@ export component CurvesView inherits Rectangle {
                     }
                 }
 
-                // Right: Artan & °C Kilidi hairline toggle pills
+                // Right: Artan & °C Kilitli hairline toggle pills (unified polarity: dark when LOCKED)
                 HorizontalLayout {
                     spacing: 6px;
                     alignment: end;
@@ -509,8 +688,8 @@ export component CurvesView inherits Rectangle {
                     VerticalLayout {
                         alignment: center;
                         HairlineTogglePill {
-                            label: root.unlock-temps ? "°C Serbest" : "°C Kilidi";
-                            active: root.unlock-temps;
+                            label: root.unlock-temps ? "°C Serbest" : "°C Kilitli";
+                            active: !root.unlock-temps;
                             show-lock-icon: true;
                             unlocked-state: root.unlock-temps;
                             clicked => {
@@ -533,9 +712,9 @@ export component CurvesView inherits Rectangle {
             VerticalLayout {
                 padding-left: 16px;
                 padding-right: 16px;
-                padding-top: 13px;
-                padding-bottom: 12px;
-                spacing: 10px;
+                padding-top: root.compact-h ? 10px : 13px;
+                padding-bottom: root.compact-h ? 9px : 12px;
+                spacing: root.compact-h ? 7px : 10px;
 
                 HorizontalLayout {
                     height: 22px;
@@ -543,10 +722,13 @@ export component CurvesView inherits Rectangle {
                     alignment: space-between;
 
                     HorizontalLayout {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
                         spacing: 10px;
                         alignment: start;
 
                         Text {
+                            horizontal-stretch: 0;
                             text: "Fan Eğrisi";
                             color: #F2F3F6;
                             font-family: Theme.font-display;
@@ -555,27 +737,97 @@ export component CurvesView inherits Rectangle {
                             vertical-alignment: center;
                         }
 
-                        if root.curve-dirty: Text {
-                            text: "Kaydedilmemiş";
-                            color: #E29E4B;
-                            font-family: Theme.font-body;
-                            font-size: 10.5px;
-                            font-weight: 500;
-                            vertical-alignment: center;
+                        if root.curve-dirty: VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 0;
+
+                            Rectangle {
+                                height: 20px;
+                                border-radius: 10px;
+                                border-width: 1px;
+                                border-color: #E29E4B55;
+                                background: #E29E4B1A;
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    alignment: center;
+
+                                    Text {
+                                        text: "Kaydedilmemiş";
+                                        color: #E29E4B;
+                                        font-family: Theme.font-body;
+                                        font-size: 10.5px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.active-fan-mode != 2: VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 0;
+
+                            Rectangle {
+                                height: 20px;
+                                border-radius: 10px;
+                                border-width: 1px;
+                                border-color: #2A2E39;
+                                background: #161820;
+
+                                HorizontalLayout {
+                                    padding-left: 9px;
+                                    padding-right: 9px;
+                                    spacing: 6px;
+                                    alignment: center;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 5px;
+                                            height: 5px;
+                                            border-radius: 2.5px;
+                                            background: #7AC2DE;
+                                        }
+                                    }
+
+                                    Text {
+                                        text: "Oto mod aktif · Uygula özel eğriye geçirir";
+                                        color: #A4AAB6;
+                                        font-family: Theme.font-body;
+                                        font-size: 10.5px;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
                         }
                     }
 
+                    // Fixed-width 154px tabular right-aligned live telemetry readouts
                     HorizontalLayout {
+                        horizontal-stretch: 0;
                         spacing: 12px;
                         alignment: end;
 
-                        Text {
-                            text: "CPU " + root.cpu-temp + "°C · " + root.cpu-rpm + " RPM";
-                            color: #7AC2DE;
-                            font-family: Theme.font-mono;
-                            font-size: 10.5px;
-                            font-weight: 500;
-                            vertical-alignment: center;
+                        Rectangle {
+                            width: 154px;
+                            height: parent.height;
+                            background: transparent;
+
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "CPU " + root.cpu-temp + "°C · " + root.cpu-rpm + " RPM";
+                                color: #7AC2DE;
+                                font-family: Theme.font-mono;
+                                font-size: 10.5px;
+                                font-weight: 500;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
                         }
 
                         VerticalLayout {
@@ -587,13 +839,22 @@ export component CurvesView inherits Rectangle {
                             }
                         }
 
-                        Text {
-                            text: "GPU " + root.gpu-temp + "°C · " + root.gpu-rpm + " RPM";
-                            color: #E29E4B;
-                            font-family: Theme.font-mono;
-                            font-size: 10.5px;
-                            font-weight: 500;
-                            vertical-alignment: center;
+                        Rectangle {
+                            width: 154px;
+                            height: parent.height;
+                            background: transparent;
+
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "GPU " + root.gpu-temp + "°C · " + root.gpu-rpm + " RPM";
+                                color: #E29E4B;
+                                font-family: Theme.font-mono;
+                                font-size: 10.5px;
+                                font-weight: 500;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
                         }
                     }
                 }
@@ -624,14 +885,15 @@ export component CurvesView inherits Rectangle {
             }
         }
 
-        // Bottom Deck (168px): two pure white #FFFFFF 18px-rounded cards
+        // Bottom Deck (152px compact / 168px spacious): two pure white #FFFFFF 18px-rounded cards
         HorizontalLayout {
-            height: 168px;
+            height: root.compact-h ? 152px : 168px;
+            vertical-stretch: 0;
             spacing: 16px;
 
             // Left Card: Nokta Seçimi
             BentoCard {
-                horizontal-stretch: 1.45;
+                horizontal-stretch: 1.50;
                 preferred-width: 0px;
                 min-width: 0px;
                 border-radius: 18px;
@@ -642,9 +904,9 @@ export component CurvesView inherits Rectangle {
                 VerticalLayout {
                     padding-left: 16px;
                     padding-right: 16px;
-                    padding-top: 13px;
-                    padding-bottom: 13px;
-                    spacing: 10px;
+                    padding-top: root.compact-h ? 9px : 13px;
+                    padding-bottom: root.compact-h ? 9px : 13px;
+                    spacing: root.compact-h ? 6px : 9px;
 
                     HorizontalLayout {
                         height: 20px;
@@ -677,43 +939,63 @@ export component CurvesView inherits Rectangle {
                         }
 
                         if !root.is-compare: Text {
-                            text: "P" + (root.selected-point + 1) + " · " + root.sel-temp + "°C · %" + root.sel-speed;
-                            color: #646870;
+                            text: (root.selected-point == 6
+                                ? "P7 (Termal Tavan) · "
+                                : ("P" + (root.selected-point + 1) + " · "))
+                                + root.sel-temp + "°C · %" + root.sel-speed;
+                            color: root.selected-point == 6 ? Theme.accent-crimson : #646870;
                             font-family: Theme.font-mono;
                             font-size: 11px;
-                            font-weight: 500;
+                            font-weight: root.selected-point == 6 ? 600 : 500;
                             vertical-alignment: center;
                         }
 
                         if root.is-compare: Text {
-                            text: "Düzenlemek için kanal seçin";
+                            text: (root.selected-point == 6
+                                ? "P7 (Termal Tavan) · "
+                                : ("P" + (root.selected-point + 1) + " · "))
+                                + "C:%" + root.sel-cpu-speed + " G:%" + root.sel-gpu-speed
+                                + " · Düzenlemek için kanal seçin";
                             color: #646870;
-                            font-family: Theme.font-body;
-                            font-size: 11px;
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
                             vertical-alignment: center;
+                            overflow: elide;
                         }
                     }
 
-                    // Flat P1..P7 tiles
+                    // Flat P1..P7 tiles (shows C:%cpu G:%gpu in "İkisi" compare mode)
                     Rectangle {
-                        height: 56px;
+                        height: root.compact-h ? 50px : 56px;
                         background: transparent;
 
                         HorizontalLayout {
                             padding-top: 2px;
                             padding-bottom: 2px;
-                            spacing: 6px;
+                            spacing: 4px;
 
                             for pt in root.active-points: CurveBandSlot {
                                 horizontal-stretch: 1;
                                 band-label: "P" + (pt.index + 1);
                                 temp-value: pt.temp;
                                 speed-value: pt.speed;
+                                compare-mode: root.is-compare;
+                                cpu-temp-value: pt.index < root.cpu-curve-points.length
+                                    ? root.cpu-curve-points[pt.index].temp
+                                    : pt.temp;
+                                gpu-temp-value: pt.index < root.gpu-curve-points.length
+                                    ? root.gpu-curve-points[pt.index].temp
+                                    : pt.temp;
+                                cpu-speed-value: pt.index < root.cpu-curve-points.length
+                                    ? root.cpu-curve-points[pt.index].speed
+                                    : pt.speed;
+                                gpu-speed-value: pt.index < root.gpu-curve-points.length
+                                    ? root.gpu-curve-points[pt.index].speed
+                                    : pt.speed;
                                 selected: root.selected-point == pt.index;
                                 is-hw-pt7: pt.is-hw-pt7;
                                 active-speed-accent: root.dark-active-accent;
                                 inactive-speed-accent: #4E5158;
-                                dimmed: root.is-compare;
                                 clicked => {
                                     root.selected-point = pt.index;
                                 }
@@ -721,16 +1003,16 @@ export component CurvesView inherits Rectangle {
                         }
                     }
 
-                    // Temperature (°C) & Fan Speed (%) light sliders + hairline steppers
+                    // Temperature (°C) & Fan Speed (%) light sliders + 28x28 auto-repeat steppers
                     HorizontalLayout {
-                        height: 46px;
+                        height: root.compact-h ? 48px : 50px;
                         spacing: 14px;
 
                         VerticalLayout {
                             horizontal-stretch: 1;
                             preferred-width: 0px;
                             min-width: 0px;
-                            spacing: 4px;
+                            spacing: 2px;
                             alignment: center;
 
                             HorizontalLayout {
@@ -776,19 +1058,22 @@ export component CurvesView inherits Rectangle {
                             }
 
                             HorizontalLayout {
-                                height: 24px;
+                                height: 28px;
                                 spacing: 6px;
 
                                 VerticalLayout {
                                     alignment: center;
                                     StepButton {
                                         is-plus: false;
-                                        enabled: !root.is-compare && root.unlock-temps && root.has-selected && root.sel-temp > 10;
+                                        enabled: !root.is-compare
+                                            && root.unlock-temps
+                                            && root.has-selected
+                                            && root.sel-temp > root.sel-min-temp;
                                         clicked => {
                                             root.update-curve-point(
                                                 root.curve-target,
                                                 root.selected-point,
-                                                max(10, root.sel-temp - 1),
+                                                max(root.sel-min-temp, root.sel-temp - 1),
                                                 root.sel-speed
                                             );
                                         }
@@ -809,7 +1094,7 @@ export component CurvesView inherits Rectangle {
                                                 root.update-curve-point(
                                                     root.curve-target,
                                                     root.selected-point,
-                                                    v,
+                                                    Math.clamp(v, root.sel-min-temp, Math.max(root.sel-min-temp, root.sel-max-temp)),
                                                     root.sel-speed
                                                 );
                                             }
@@ -821,12 +1106,15 @@ export component CurvesView inherits Rectangle {
                                     alignment: center;
                                     StepButton {
                                         is-plus: true;
-                                        enabled: !root.is-compare && root.unlock-temps && root.has-selected && root.sel-temp < 100;
+                                        enabled: !root.is-compare
+                                            && root.unlock-temps
+                                            && root.has-selected
+                                            && root.sel-temp < root.sel-max-temp;
                                         clicked => {
                                             root.update-curve-point(
                                                 root.curve-target,
                                                 root.selected-point,
-                                                min(100, root.sel-temp + 1),
+                                                min(root.sel-max-temp, root.sel-temp + 1),
                                                 root.sel-speed
                                             );
                                         }
@@ -839,7 +1127,7 @@ export component CurvesView inherits Rectangle {
                             alignment: center;
                             Rectangle {
                                 width: 1px;
-                                height: 36px;
+                                height: 38px;
                                 background: #ECEBE6;
                             }
                         }
@@ -848,7 +1136,7 @@ export component CurvesView inherits Rectangle {
                             horizontal-stretch: 1;
                             preferred-width: 0px;
                             min-width: 0px;
-                            spacing: 4px;
+                            spacing: 2px;
                             alignment: center;
 
                             HorizontalLayout {
@@ -877,7 +1165,7 @@ export component CurvesView inherits Rectangle {
                             }
 
                             HorizontalLayout {
-                                height: 24px;
+                                height: 28px;
                                 spacing: 6px;
 
                                 VerticalLayout {
@@ -941,7 +1229,7 @@ export component CurvesView inherits Rectangle {
 
             // Right Card: Uygula & Profiller
             BentoCard {
-                horizontal-stretch: 1;
+                horizontal-stretch: 1.0;
                 preferred-width: 0px;
                 min-width: 0px;
                 border-radius: 18px;
@@ -952,13 +1240,13 @@ export component CurvesView inherits Rectangle {
                 VerticalLayout {
                     padding-left: 16px;
                     padding-right: 16px;
-                    padding-top: 13px;
-                    padding-bottom: 13px;
-                    spacing: 10px;
+                    padding-top: root.compact-h ? 9px : 13px;
+                    padding-bottom: root.compact-h ? 9px : 13px;
+                    spacing: root.compact-h ? 6px : 9px;
 
                     HorizontalLayout {
                         height: 20px;
-                        alignment: start;
+                        alignment: space-between;
                         spacing: 8px;
 
                         Text {
@@ -969,28 +1257,38 @@ export component CurvesView inherits Rectangle {
                             font-weight: 600;
                             vertical-alignment: center;
                         }
+
+                        if root.custom-profiles.length > 0: Text {
+                            text: root.custom-profiles.length + " profil";
+                            color: Theme.text-muted;
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
                     }
 
-                    // Action buttons row
+                    // Action buttons row (dirty-state aware + 2-step Fabrika confirmation)
                     HorizontalLayout {
                         height: 32px;
                         spacing: 6px;
 
                         BentoButton {
-                            horizontal-stretch: 1.35;
-                            label: "EC'ye Uygula";
-                            variant: 1;
+                            horizontal-stretch: 1.38;
+                            label: root.ec-synced ? "EC ile Eşit ✓" : "EC'ye Uygula";
+                            variant: root.ec-synced ? 0 : 1;
                             enabled: true;
                             btn-height: 32px;
                             pad-h: 10px;
                             font-sz: 11px;
                             clicked => {
+                                root.confirm-factory = false;
                                 root.apply-curves();
                             }
                         }
 
                         BentoButton {
-                            horizontal-stretch: 0.9;
+                            horizontal-stretch: 0.88;
                             label: "Geri Al";
                             variant: 0;
                             enabled: root.curve-dirty;
@@ -998,25 +1296,31 @@ export component CurvesView inherits Rectangle {
                             pad-h: 8px;
                             font-sz: 11px;
                             clicked => {
+                                root.confirm-factory = false;
                                 root.revert-curves();
                             }
                         }
 
                         BentoButton {
-                            horizontal-stretch: 0.9;
-                            label: "Fabrika";
-                            variant: 0;
+                            horizontal-stretch: 0.92;
+                            label: root.confirm-factory ? "Sıfırla?" : "Fabrika";
+                            variant: root.confirm-factory ? 3 : 0;
                             enabled: true;
                             btn-height: 32px;
                             pad-h: 8px;
                             font-sz: 11px;
                             clicked => {
-                                root.reset-factory-curves();
+                                if (root.confirm-factory) {
+                                    root.confirm-factory = false;
+                                    root.reset-factory-curves();
+                                } else {
+                                    root.confirm-factory = true;
+                                }
                             }
                         }
                     }
 
-                    // Custom profile save row
+                    // Custom profile save row (capsule 16px radius matching 32px Kaydet pill)
                     HorizontalLayout {
                         height: 32px;
                         spacing: 6px;
@@ -1024,28 +1328,33 @@ export component CurvesView inherits Rectangle {
                         Rectangle {
                             horizontal-stretch: 1;
                             height: 32px;
-                            border-radius: 8px;
+                            border-radius: 16px;
                             background: #F6F5F1;
                             border-width: 1px;
                             border-color: name-input.has-focus ? #111214 : #E2E1DC;
                             clip: true;
 
+                            animate border-color { duration: 110ms; easing: cubic-bezier(0.23, 1.0, 0.32, 1.0); }
+
                             if root.profile-name-draft == "": Text {
-                                x: 10px;
+                                x: 14px;
                                 y: 0px;
-                                width: parent.width - 20px;
+                                width: parent.width - 28px;
                                 height: parent.height;
-                                text: "Profil adı...";
+                                text: root.active-prof-name != ""
+                                    ? ("Profil adı... (" + root.active-prof-name + ")")
+                                    : "Profil adı...";
                                 color: Theme.text-muted;
                                 font-family: Theme.font-body;
                                 font-size: 11px;
                                 vertical-alignment: center;
+                                overflow: elide;
                             }
 
                             name-input := TextInput {
-                                x: 10px;
+                                x: 14px;
                                 y: 0px;
-                                width: parent.width - 20px;
+                                width: parent.width - 28px;
                                 height: parent.height;
                                 text <=> root.profile-name-draft;
                                 color: #141518;
@@ -1056,28 +1365,36 @@ export component CurvesView inherits Rectangle {
                                 selection-background-color: #2D87AD30;
                                 selection-foreground-color: #141518;
                                 accepted => {
-                                    if (root.profile-name-draft != "") {
-                                        root.save-custom-profile(root.profile-name-draft);
+                                    if (root.profile-name-draft != "" || root.has-active-profile) {
+                                        root.save-custom-profile(
+                                            root.profile-name-draft != ""
+                                                ? root.profile-name-draft
+                                                : root.active-prof-name
+                                        );
                                     }
                                 }
                             }
                         }
 
                         BentoButton {
-                            width: 72px;
+                            width: 74px;
                             label: "Kaydet";
                             variant: 0;
-                            enabled: root.profile-name-draft != "";
+                            enabled: root.profile-name-draft != "" || root.has-active-profile;
                             btn-height: 32px;
                             pad-h: 10px;
                             font-sz: 11px;
                             clicked => {
-                                root.save-custom-profile(root.profile-name-draft);
+                                root.save-custom-profile(
+                                    root.profile-name-draft != ""
+                                        ? root.profile-name-draft
+                                        : root.active-prof-name
+                                );
                             }
                         }
                     }
 
-                    // Saved profiles strip (up to 3 dot-free light chips)
+                    // Dynamic unlimited saved profiles strip inside horizontal Flickable
                     if root.custom-profiles.length == 0: Text {
                         height: 30px;
                         text: "Henüz kayıtlı özel profil yok";
@@ -1088,52 +1405,32 @@ export component CurvesView inherits Rectangle {
                         vertical-alignment: center;
                     }
 
-                    if root.custom-profiles.length > 0: HorizontalLayout {
+                    if root.custom-profiles.length > 0: Flickable {
+                        min-width: 0px;
                         height: 30px;
-                        spacing: 6px;
+                        content-height: 30px;
+                        content-width: max(self.width, prof-strip.preferred-width);
 
-                        if root.custom-profiles.length > 0: SavedProfileChip {
-                            horizontal-stretch: 1;
-                            name: root.custom-profiles[0].name;
-                            active: root.custom-profiles[0].active
-                                || (root.active-profile-id != "" && root.custom-profiles[0].id == root.active-profile-id);
-                            applied => {
-                                root.apply-custom-profile(root.custom-profiles[0].id);
-                            }
-                            removed => {
-                                root.delete-custom-profile(root.custom-profiles[0].id);
-                            }
-                        }
+                        prof-strip := HorizontalLayout {
+                            height: 30px;
+                            spacing: 6px;
+                            alignment: start;
 
-                        if root.custom-profiles.length > 1: SavedProfileChip {
-                            horizontal-stretch: 1;
-                            name: root.custom-profiles[1].name;
-                            active: root.custom-profiles[1].active
-                                || (root.active-profile-id != "" && root.custom-profiles[1].id == root.active-profile-id);
-                            applied => {
-                                root.apply-custom-profile(root.custom-profiles[1].id);
+                            for prof in root.custom-profiles: SavedProfileChip {
+                                name: prof.name;
+                                active: root.is-profile-selected(prof);
+                                driving: root.active-fan-mode == 2;
+                                applied => {
+                                    root.last-applied-profile-name = prof.name;
+                                    root.apply-custom-profile(prof.id);
+                                }
+                                removed => {
+                                    if (root.last-applied-profile-name == prof.name) {
+                                        root.last-applied-profile-name = "";
+                                    }
+                                    root.delete-custom-profile(prof.id);
+                                }
                             }
-                            removed => {
-                                root.delete-custom-profile(root.custom-profiles[1].id);
-                            }
-                        }
-
-                        if root.custom-profiles.length > 2: SavedProfileChip {
-                            horizontal-stretch: 1;
-                            name: root.custom-profiles[2].name;
-                            active: root.custom-profiles[2].active
-                                || (root.active-profile-id != "" && root.custom-profiles[2].id == root.active-profile-id);
-                            applied => {
-                                root.apply-custom-profile(root.custom-profiles[2].id);
-                            }
-                            removed => {
-                                root.delete-custom-profile(root.custom-profiles[2].id);
-                            }
-                        }
-
-                        if root.custom-profiles.length == 1: Rectangle {
-                            horizontal-stretch: 1;
-                            background: transparent;
                         }
                     }
                 }

@@ -8,27 +8,27 @@ use crate::ec::registers::{
 
 #[derive(Error, Debug, Clone)]
 pub enum ControllerError {
-    #[error("Hardware backend unavailable: {0}")]
+    #[error("Donanım arka ucu kullanılamıyor: {0}")]
     BackendUnavailable(String),
-    #[error("I/O error: {0}")]
+    #[error("G/Ç hatası: {0}")]
     Io(String),
-    #[error("EC firmware signature mismatch: expected prefix 17FKEMS1, found '{found}'")]
+    #[error("EC donanım yazılımı imzası uyumsuz: beklenen önek 17FKEMS1, bulunan '{found}'")]
     SignatureMismatch { found: String },
-    #[error("Write to register 0x{0:02X} is disallowed by safety allowlist")]
+    #[error("0x{0:02X} yazmacına yazma işlemi güvenlik beyaz listesi tarafından engellendi")]
     DisallowedRegister(u8),
-    #[error("Thermal safety guard blocked operation: {0}")]
+    #[error("Termal güvenlik koruması işlemi engelledi: {0}")]
     ThermalGuard(String),
-    #[error("Readback mismatch at 0x{offset:02X}: expected 0x{expected:02X}, got 0x{actual:02X}")]
+    #[error("0x{offset:02X} geri okuma doğrulaması başarısız: beklenen 0x{expected:02X}, okunan 0x{actual:02X}")]
     ReadbackMismatch { offset: u8, expected: u8, actual: u8 },
-    #[error("Write rate limit exceeded for this register")]
+    #[error("Bu yazmaç için yazma hızı sınırı aşıldı — lütfen kısa süre bekleyin")]
     RateLimited,
-    #[error("Permission denied: {0}")]
+    #[error("Yetki reddedildi: {0}")]
     PermissionDenied(String),
-    #[error("Configuration error: {0}")]
+    #[error("Yapılandırma hatası: {0}")]
     Config(String),
-    #[error("System error: {0}")]
+    #[error("Sistem hatası: {0}")]
     System(String),
-    #[error("Unsupported operation: {0}")]
+    #[error("Desteklenmeyen işlem: {0}")]
     Unsupported(String),
 }
 
@@ -61,11 +61,11 @@ impl Scenario {
 
     pub const fn label_tr(self) -> &'static str {
         match self {
-            Self::Extreme => "Ekstrem",
+            Self::Extreme => "Performans",
             Self::Balanced => "Dengeli",
             Self::Silent => "Sessiz",
             Self::SuperBattery => "Süper Pil",
-            Self::User => "Kullanıcı",
+            Self::User => "Özel",
         }
     }
 
@@ -109,7 +109,7 @@ impl FanMode {
         match self {
             Self::Auto => "Otomatik",
             Self::Silent => "Sessiz",
-            Self::Advanced => "Gelişmiş",
+            Self::Advanced => "Özel Eğri",
             Self::CoolerBoost => "Cooler Boost",
         }
     }
@@ -195,7 +195,7 @@ impl CurvePoints {
         for idx in 0..self.temps.len() {
             if self.temps[idx] > MAX_TEMP_C {
                 return Err(ControllerError::Config(format!(
-                    "Curve temperature point {} ({} °C) exceeds {} °C",
+                    "Eğri sıcaklık noktası {} ({}°C), {}°C üst sınırını aşıyor",
                     idx + 1,
                     self.temps[idx],
                     MAX_TEMP_C
@@ -203,7 +203,7 @@ impl CurvePoints {
             }
             if self.speeds[idx] > MAX_SPEED_PCT {
                 return Err(ControllerError::Config(format!(
-                    "Curve speed point {} ({}%) exceeds {}%",
+                    "Eğri fan hızı noktası {} (%{}), %{} üst sınırını aşıyor",
                     idx + 1,
                     self.speeds[idx],
                     MAX_SPEED_PCT
@@ -212,7 +212,7 @@ impl CurvePoints {
             if idx > 0 {
                 if self.temps[idx] < self.temps[idx - 1] {
                     return Err(ControllerError::Config(format!(
-                        "Curve temperatures must be non-decreasing (point {} is {} °C < {} °C)",
+                        "Eğri sıcaklıkları azalan olamaz (nokta {}: {}°C < {}°C)",
                         idx + 1,
                         self.temps[idx],
                         self.temps[idx - 1]
@@ -220,7 +220,7 @@ impl CurvePoints {
                 }
                 if self.speeds[idx] < self.speeds[idx - 1] {
                     return Err(ControllerError::Config(format!(
-                        "Curve speeds must be non-decreasing (point {} is {}% < {}%)",
+                        "Eğri fan hızları azalan olamaz (nokta {}: %{} < %{})",
                         idx + 1,
                         self.speeds[idx],
                         self.speeds[idx - 1]
@@ -244,8 +244,14 @@ pub struct CustomProfile {
     pub low_latency: bool,
 }
 
+pub const DEFAULT_CUSTOM_BATTERY_LIMIT_PCT: u8 = 80;
+
 fn default_true() -> bool {
     true
+}
+
+pub fn default_custom_battery_limit() -> u8 {
+    DEFAULT_CUSTOM_BATTERY_LIMIT_PCT
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -257,6 +263,8 @@ pub struct AppConfig {
     pub start_in_tray: bool,
     pub restore_idle_on_exit: bool,
     pub last_battery_limit: u8,
+    #[serde(default = "default_custom_battery_limit")]
+    pub last_custom_battery_limit: u8,
     pub last_kb_backlight: u8,
     pub saved_curve_before_cb_cpu: Option<CurvePoints>,
     pub saved_curve_before_cb_gpu: Option<CurvePoints>,
@@ -278,6 +286,7 @@ impl Default for AppConfig {
             start_in_tray: false,
             restore_idle_on_exit: true,
             last_battery_limit: 100,
+            last_custom_battery_limit: DEFAULT_CUSTOM_BATTERY_LIMIT_PCT,
             last_kb_backlight: 3,
             saved_curve_before_cb_cpu: None,
             saved_curve_before_cb_gpu: None,
@@ -483,4 +492,37 @@ pub struct ThermalAnalysisReport {
     pub suggested_curves: Vec<SuggestedCurveAdjustment>,
     pub overall_health_score: u8,
     pub verdict_tr: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scenario_and_fan_mode_labels_match_unified_turkish_terminology() {
+        assert_eq!(Scenario::Extreme.label_tr(), "Performans");
+        assert_eq!(Scenario::Balanced.label_tr(), "Dengeli");
+        assert_eq!(Scenario::Silent.label_tr(), "Sessiz");
+        assert_eq!(Scenario::SuperBattery.label_tr(), "Süper Pil");
+        assert_eq!(Scenario::User.label_tr(), "Özel");
+
+        assert_eq!(FanMode::Auto.label_tr(), "Otomatik");
+        assert_eq!(FanMode::Silent.label_tr(), "Sessiz");
+        assert_eq!(FanMode::Advanced.label_tr(), "Özel Eğri");
+        assert_eq!(FanMode::CoolerBoost.label_tr(), "Cooler Boost");
+    }
+
+    #[test]
+    fn app_config_defaults_custom_battery_limit_to_80() {
+        let cfg = AppConfig::default();
+        assert_eq!(cfg.last_battery_limit, 100);
+        assert_eq!(cfg.last_custom_battery_limit, 80);
+    }
+
+    #[test]
+    fn controller_errors_render_clear_turkish_messages() {
+        let err = ControllerError::DisallowedRegister(0xD2);
+        assert!(err.to_string().contains("0xD2"));
+        assert!(err.to_string().contains("güvenlik beyaz listesi"));
+    }
 }

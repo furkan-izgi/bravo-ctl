@@ -120,6 +120,7 @@ component DashedCurvePath inherits Rectangle {
     }
 }
 
+// Lightweight 2-node vertical connector replacing the 64-Rectangle clipped dash column
 component LiveConnector inherits Rectangle {
     in property <length> live-x;
     in property <length> live-y;
@@ -134,24 +135,14 @@ component LiveConnector inherits Rectangle {
     background: transparent;
 
     if root.span > 2px: Rectangle {
-        x: root.live-x - 0.5px;
+        x: root.live-x - 1px;
         y: root.y-top;
-        width: 1px;
+        width: 2px;
         height: root.span;
-        background: transparent;
-        clip: true;
+        border-radius: 1px;
+        background: root.accent.with-alpha(root.emphasized ? 0.34 : 0.20);
 
-        animate x { duration: 220ms; easing: ease-out; }
-        animate y { duration: 220ms; easing: ease-out; }
-        animate height { duration: 220ms; easing: ease-out; }
-
-        for i in 64: Rectangle {
-            x: 0px;
-            y: i * 6px;
-            width: 1px;
-            height: 3px;
-            background: root.accent.with-alpha(root.emphasized ? 0.55 : 0.30);
-        }
+        animate x, y, height { duration: 220ms; easing: cubic-bezier(0.23, 1.0, 0.32, 1.0); }
     }
 
     if root.span > 2px: Rectangle {
@@ -164,8 +155,7 @@ component LiveConnector inherits Rectangle {
         border-width: 1.5px;
         border-color: root.accent.with-alpha(0.90);
 
-        animate x { duration: 220ms; easing: ease-out; }
-        animate y { duration: 220ms; easing: ease-out; }
+        animate x, y { duration: 220ms; easing: cubic-bezier(0.23, 1.0, 0.32, 1.0); }
     }
 }
 
@@ -230,7 +220,7 @@ export component CurveScope inherits Rectangle {
     property <int> gpu-target-duty: root.interp-curve-duty(root.target == 1, root.gpu-points, root.gpu-temp);
 
     background: transparent;
-    min-height: root.preview-only ? 170px : 220px;
+    min-height: root.preview-only ? 170px : 240px;
 
     changed target => {
         root.dragging-idx = -1;
@@ -244,8 +234,27 @@ export component CurveScope inherits Rectangle {
         }
     }
 
-    function clamp-temp(px: length) -> int {
-        return max(0, min(100, round(max(0.0, min(1.0, px / max(1px, root.plot-w))) * 100.0)));
+    pure function min-temp-for-idx(idx: int) -> int {
+        return idx <= 0
+            ? 10
+            : Math.max(10, (idx - 1 < root.active-points.length ? root.active-points[idx - 1].temp + 1 : 10));
+    }
+
+    pure function max-temp-for-idx(idx: int) -> int {
+        return (idx >= 6 || idx + 1 >= root.active-points.length)
+            ? 100
+            : Math.min(100, root.active-points[idx + 1].temp - 1);
+    }
+
+    function clamp-temp-for-idx(idx: int, px: length) -> int {
+        let raw-t = Math.clamp(
+            Math.round(Math.clamp(px / max(1px, root.plot-w), 0.0, 1.0) * 100.0),
+            10,
+            100
+        );
+        let lo = root.min-temp-for-idx(idx);
+        let hi = Math.max(lo, root.max-temp-for-idx(idx));
+        return Math.clamp(raw-t, lo, hi);
     }
 
     function clamp-speed(py: length) -> int {
@@ -282,10 +291,20 @@ export component CurveScope inherits Rectangle {
             : (idx < pts.length ? (1.0 * pts[idx].temp) : 0.0);
     }
 
+    pure function eff-speed-int(is-active: bool, pts: [CurvePointItem], idx: int) -> int {
+        return !(is-active && root.dragging-idx >= 0)
+            ? (idx < pts.length ? pts[idx].speed : 0)
+            : (root.dragging-idx == idx
+                ? root.drag-speed
+                : (!root.monotonic-lock
+                    ? (idx < pts.length ? pts[idx].speed : 0)
+                    : (idx < root.dragging-idx
+                        ? Math.min(idx < pts.length ? pts[idx].speed : 0, root.drag-speed)
+                        : Math.max(idx < pts.length ? pts[idx].speed : 0, root.drag-speed))));
+    }
+
     pure function eff-speed(is-active: bool, pts: [CurvePointItem], idx: int) -> float {
-        return is-active && root.dragging-idx == idx
-            ? (1.0 * root.drag-speed)
-            : (idx < pts.length ? (1.0 * pts[idx].speed) : 0.0);
+        return 1.0 * root.eff-speed-int(is-active, pts, idx);
     }
 
     pure function interp-curve-duty(is-active: bool, pts: [CurvePointItem], temp: int) -> int {
@@ -315,8 +334,8 @@ export component CurveScope inherits Rectangle {
 
     pure function px-y(is-active: bool, pts: [CurvePointItem], idx: int) -> float {
         return root.y-for-frac-px(
-            is-active && root.dragging-idx == idx
-                ? (1.0 - root.drag-speed / 100.0)
+            is-active && root.dragging-idx >= 0
+                ? (1.0 - root.eff-speed-int(true, pts, idx) / 100.0)
                 : (idx < pts.length ? pts[idx].y-frac : 1.0)
         );
     }
@@ -361,7 +380,7 @@ export component CurveScope inherits Rectangle {
         background: #242832;
     }
 
-    // Crisp #0D0E10 obsidian scope plot (zero area fills, zero red curtain)
+    // Crisp #0D0E10 obsidian scope plot
     plot := Rectangle {
         x: root.pad-left;
         y: root.pad-top;
@@ -369,9 +388,11 @@ export component CurveScope inherits Rectangle {
         height: root.plot-h;
         background: root.obsidian-bg;
         border-width: 1px;
-        border-color: root.obsidian-grid-major;
+        border-color: (scope-fs.has-focus && root.is-interactive) ? #2D87AD70 : root.obsidian-grid-major;
         border-radius: 8px;
         clip: true;
+
+        animate border-color { duration: 120ms; easing: cubic-bezier(0.23, 1.0, 0.32, 1.0); }
 
         // Minor horizontal gridlines (12.5%, 37.5%, 62.5%, 87.5%)
         for frac in [0.125, 0.375, 0.625, 0.875]: Rectangle {
@@ -409,9 +430,13 @@ export component CurveScope inherits Rectangle {
             background: root.obsidian-grid-major;
         }
 
-        // Subtle 1px 85°C PT7 vertical reference hairline
+        // Dynamic 1px PT7 thermal ceiling vertical reference hairline
         Rectangle {
-            x: plot.width * 0.85;
+            x: root.active-points.length > 6
+                ? (root.is-interactive && root.dragging-idx == 6
+                    ? plot.width * (root.drag-temp / 100.0)
+                    : plot.width * root.active-points[6].x-frac)
+                : plot.width * 0.85;
             y: 0px;
             width: 1px;
             height: plot.height;
@@ -718,8 +743,8 @@ export component CurveScope inherits Rectangle {
                 height: 20px;
                 background: transparent;
 
-                // Subtle outer halo ring strictly while actively dragged
-                if node.is-drag: Rectangle {
+                // Subtle outer halo ring while actively dragged or keyboard-focused
+                if node.is-drag || (node.is-sel && scope-fs.has-focus): Rectangle {
                     x: (node.width - 18px) / 2;
                     y: (node.height - 18px) / 2;
                     width: 18px;
@@ -727,7 +752,7 @@ export component CurveScope inherits Rectangle {
                     border-radius: 9px;
                     background: transparent;
                     border-width: 1px;
-                    border-color: #F2F3F680;
+                    border-color: node.is-drag ? #F2F3F680 : #2D87ADAA;
                 }
 
                 // Anchor circle (PT7 uses #E8746A crimson ring)
@@ -743,8 +768,7 @@ export component CurveScope inherits Rectangle {
                         ? root.obsidian-text
                         : node.node-accent;
 
-                    animate width { duration: 100ms; easing: ease-out; }
-                    animate height { duration: 100ms; easing: ease-out; }
+                    animate width, height { duration: 110ms; easing: cubic-bezier(0.23, 1.0, 0.32, 1.0); }
 
                     if node.is-sel && !node.is-drag: Rectangle {
                         x: (parent.width - 4px) / 2;
@@ -779,7 +803,8 @@ export component CurveScope inherits Rectangle {
                         alignment: center;
 
                         Text {
-                            text: "P" + (pt.index + 1) + " · " + readout-temp + "°C · %" + readout-speed;
+                            text: (pt.index == 6 ? "P7 (Tavan) · " : ("P" + (pt.index + 1) + " · "))
+                                + readout-temp + "°C · %" + readout-speed;
                             color: root.obsidian-text;
                             font-family: Theme.font-mono;
                             font-size: 10.5px;
@@ -791,7 +816,7 @@ export component CurveScope inherits Rectangle {
             }
         }
 
-        // Subtle vertical dashed connector from live operating dot to interpolated curve target
+        // Lightweight vertical connector from live operating dot to interpolated curve target
         if root.show-cpu-active && root.cpu-temp > 0 && root.cpu-points.length >= 7: LiveConnector {
             width: overlay.width;
             height: overlay.height;
@@ -821,8 +846,7 @@ export component CurveScope inherits Rectangle {
             background: root.obsidian-cpu;
             border-width: 1px;
             border-color: root.obsidian-text;
-            animate x { duration: 220ms; easing: ease-out; }
-            animate y { duration: 220ms; easing: ease-out; }
+            animate x, y { duration: 220ms; easing: ease-out; }
         }
 
         // Crisp 7px live operating dot — GPU
@@ -835,8 +859,7 @@ export component CurveScope inherits Rectangle {
             background: root.obsidian-gpu;
             border-width: 1px;
             border-color: root.obsidian-text;
-            animate x { duration: 220ms; easing: ease-out; }
-            animate y { duration: 220ms; easing: ease-out; }
+            animate x, y { duration: 220ms; easing: ease-out; }
         }
 
         // Top-aligned live °C mono pill — CPU (#14161AD8 backing so lines never cross digits)
@@ -887,59 +910,137 @@ export component CurveScope inherits Rectangle {
         }
     }
 
-    // Stationary 28x28 hit-targets aligned with plot coordinates for jitter-free dragging
-    if root.is-interactive: Rectangle {
-        x: root.pad-left - 14px;
-        y: root.pad-top - 14px;
-        width: root.plot-w + 28px;
-        height: root.plot-h + 28px;
-        background: transparent;
+    // Keyboard & Drag FocusScope (Escape cancels active drag; Arrow keys step selected-idx by 1% / 1°C)
+    scope-fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        enabled: root.is-interactive;
 
-        for pt in root.active-points: TouchArea {
-            x: root.px-x(false, root.active-points, pt.index) * 1px;
-            y: root.px-y(false, root.active-points, pt.index) * 1px;
-            width: 28px;
-            height: 28px;
-            mouse-cursor: pointer;
+        key-pressed(event) => {
+            if (!root.is-interactive) {
+                return reject;
+            }
+            if (event.text == Key.Escape) {
+                if (root.dragging-idx >= 0) {
+                    root.dragging-idx = -1;
+                    return accept;
+                }
+                return reject;
+            }
+            if (root.dragging-idx < 0
+                && root.selected-idx >= 0
+                && root.selected-idx < root.active-points.length) {
+                let idx = root.selected-idx;
+                let cur-temp = root.active-points[idx].temp;
+                let cur-speed = root.active-points[idx].speed;
+                let step = event.modifiers.shift ? 5 : 1;
 
-            pointer-event(event) => {
-                if (event.button == PointerEventButton.left) {
-                    if (event.kind == PointerEventKind.down) {
-                        root.selected-idx = pt.index;
-                        root.dragging-idx = pt.index;
-                        root.drag-temp = pt.temp;
-                        root.drag-speed = pt.speed;
-                    } else if (event.kind == PointerEventKind.up) {
-                        if (root.dragging-idx == pt.index
-                            && (root.drag-temp != pt.temp || root.drag-speed != pt.speed)) {
-                            root.point-changed(
-                                root.target,
-                                pt.index,
-                                root.drag-temp,
-                                root.drag-speed
-                            );
+                if (event.text == Key.UpArrow) {
+                    let next-s = Math.min(100, cur-speed + step);
+                    if (next-s != cur-speed) {
+                        root.point-changed(root.target, idx, cur-temp, next-s);
+                    }
+                    return accept;
+                }
+                if (event.text == Key.DownArrow) {
+                    let next-s = Math.max(0, cur-speed - step);
+                    if (next-s != cur-speed) {
+                        root.point-changed(root.target, idx, cur-temp, next-s);
+                    }
+                    return accept;
+                }
+                if (event.text == Key.LeftArrow) {
+                    if (root.unlock-temps) {
+                        let lo = root.min-temp-for-idx(idx);
+                        let next-t = Math.max(lo, cur-temp - step);
+                        if (next-t != cur-temp) {
+                            root.point-changed(root.target, idx, next-t, cur-speed);
                         }
-                        root.dragging-idx = -1;
-                    } else if (event.kind == PointerEventKind.cancel) {
-                        root.dragging-idx = -1;
+                    }
+                    return accept;
+                }
+                if (event.text == Key.RightArrow) {
+                    if (root.unlock-temps) {
+                        let hi = Math.max(root.min-temp-for-idx(idx), root.max-temp-for-idx(idx));
+                        let next-t = Math.min(hi, cur-temp + step);
+                        if (next-t != cur-temp) {
+                            root.point-changed(root.target, idx, next-t, cur-speed);
+                        }
+                    }
+                    return accept;
+                }
+            }
+            return reject;
+        }
+
+        // Background plot click focuses the scope for arrow-key fine tuning
+        if root.is-interactive: TouchArea {
+            x: root.pad-left;
+            y: root.pad-top;
+            width: root.plot-w;
+            height: root.plot-h;
+            clicked => {
+                scope-fs.focus();
+            }
+        }
+
+        // Stationary 34x34 hit-targets aligned with plot coordinates for jitter-free dragging
+        if root.is-interactive: Rectangle {
+            x: root.pad-left - 17px;
+            y: root.pad-top - 17px;
+            width: root.plot-w + 34px;
+            height: root.plot-h + 34px;
+            background: transparent;
+
+            for pt in root.active-points: TouchArea {
+                x: root.px-x(false, root.active-points, pt.index) * 1px;
+                y: root.px-y(false, root.active-points, pt.index) * 1px;
+                width: 34px;
+                height: 34px;
+                mouse-cursor: pointer;
+
+                pointer-event(event) => {
+                    if (event.button == PointerEventButton.left) {
+                        if (event.kind == PointerEventKind.down) {
+                            scope-fs.focus();
+                            root.selected-idx = pt.index;
+                            root.dragging-idx = pt.index;
+                            root.drag-temp = pt.temp;
+                            root.drag-speed = pt.speed;
+                        } else if (event.kind == PointerEventKind.up) {
+                            if (root.dragging-idx == pt.index
+                                && (root.drag-temp != pt.temp || root.drag-speed != pt.speed)) {
+                                root.point-changed(
+                                    root.target,
+                                    pt.index,
+                                    root.drag-temp,
+                                    root.drag-speed
+                                );
+                            }
+                            root.dragging-idx = -1;
+                        } else if (event.kind == PointerEventKind.cancel) {
+                            root.dragging-idx = -1;
+                        }
                     }
                 }
-            }
 
-            moved => {
-                if (root.dragging-idx == pt.index) {
-                    root.drag-speed = root.clamp-speed(self.y + self.mouse-y - 14px);
-                    root.drag-temp = root.unlock-temps
-                        ? root.clamp-temp(self.x + self.mouse-x - 14px)
-                        : pt.temp;
+                moved => {
+                    if (root.dragging-idx == pt.index) {
+                        root.drag-speed = root.clamp-speed(self.y + self.mouse-y - 17px);
+                        root.drag-temp = root.unlock-temps
+                            ? root.clamp-temp-for-idx(pt.index, self.x + self.mouse-x - 17px)
+                            : pt.temp;
+                    }
                 }
-            }
 
-            changed has-hover => {
-                if (self.has-hover) {
-                    root.hovered-idx = pt.index;
-                } else if (root.hovered-idx == pt.index) {
-                    root.hovered-idx = -1;
+                changed has-hover => {
+                    if (self.has-hover) {
+                        root.hovered-idx = pt.index;
+                    } else if (root.hovered-idx == pt.index) {
+                        root.hovered-idx = -1;
+                    }
                 }
             }
         }
