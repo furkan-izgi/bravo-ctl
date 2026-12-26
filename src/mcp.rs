@@ -1810,7 +1810,9 @@ mod tests {
     }
 
     fn make_dry_executor(temp: &TempDirGuard) -> McpExecutor {
-        let controller = BravoController::open(true).expect("open dry-run controller");
+        let mut controller = BravoController::open(true).expect("open dry-run controller");
+        controller.store = crate::profiles::ProfileStore::load_from(temp.path.join("config.json"))
+            .expect("isolated test profile store");
         let store = TelemetryStore::with_sessions_dir(temp.path.clone());
         McpExecutor::with_local(controller, store)
     }
@@ -1896,6 +1898,8 @@ mod tests {
     fn dispatch_local_rpc_blocks_mutations_when_ai_writes_disabled() {
         let temp = TempDirGuard::new("write_gate");
         let mut controller = BravoController::open(true).expect("open dry-run controller");
+        controller.store = crate::profiles::ProfileStore::load_from(temp.path.join("config.json"))
+            .expect("isolated test profile store");
         controller.store.config.ai_allow_writes = false;
         let store = TelemetryStore::with_sessions_dir(temp.path.clone());
 

@@ -8,13 +8,19 @@ use std::collections::HashMap;
 use chrono::Local;
 
 use crate::ec::registers::{
-    decode_fw_version, fw_signature_matches, EC_FW_OFFSET_END, EC_FW_OFFSET_START, EC_MMIO_SIZE,
-    REG_CPU_TEMP, REG_GPU_TEMP,
+    decode_fw_version, fw_signature_matches, BATTERY_LIMIT_FLAG_BIT, DEVICE_SUPPORT_WEBCAM_BIT,
+    DEVICE_WEBCAM_BIT, EC_FW_OFFSET_END, EC_FW_OFFSET_START, EC_MMIO_SIZE, KB_BACKLIGHT_HIGH_BIT,
+    POWER_AC_ONLINE_BIT, REG_BATTERY_LIMIT, REG_BAT_DESIGN_CAP_LO, REG_BAT_FULL_CAP_LO,
+    REG_BAT_REM_CAP_LO, REG_BAT_SOC, REG_BAT_VOLTAGE_LO, REG_COOLER_BOOST, REG_CPU_DUTY,
+    REG_CPU_SPEEDS_START, REG_CPU_TEMP, REG_CPU_TEMPS_START, REG_DEVICE_CTRL, REG_DEVICE_SUPPORT,
+    REG_FAN1_RPM_HI, REG_FAN1_RPM_LO, REG_FAN2_RPM_HI, REG_FAN2_RPM_LO, REG_FAN_MODE,
+    REG_GPU_DUTY, REG_GPU_SPEEDS_START, REG_GPU_TEMP, REG_GPU_TEMPS_START, REG_KB_BACKLIGHT,
+    REG_POWER_STATUS, REG_SHIFT_MODE, SHIFT_BALANCED,
 };
 use crate::ec::safety::SafetyGuard;
 use crate::ec::winio::WinIoBackend;
 use crate::ec::wmi::{WmiComBackend, WmiPipeBackend};
-use crate::model::{AuditEntry, BackendKind, ControllerError, Result};
+use crate::model::{AuditEntry, BackendKind, ControllerError, CurvePoints, Result};
 
 pub trait EcBackend: Send {
     fn kind(&self) -> BackendKind;
@@ -23,6 +29,85 @@ pub trait EcBackend: Send {
     fn write_byte(&mut self, offset: u8, value: u8) -> Result<()>;
     /// Returns `(ec_bytes, has_full_dump)`.
     fn read_dump(&mut self) -> Result<([u8; EC_MMIO_SIZE], bool)>;
+}
+
+/// Read-only in-memory MS-17FK EC snapshot used exclusively when `dry_run == true`
+/// on non-MSI hosts (e.g., CI runners or offline dry-run inspection) where physical
+/// `WINIO` and `MSI_*` WMI providers are absent. Live mode (`dry_run == false`) never uses this.
+struct DryRunSnapshotBackend {
+    regs: [u8; EC_MMIO_SIZE],
+}
+
+impl DryRunSnapshotBackend {
+    fn new() -> Self {
+        let mut regs = [0u8; EC_MMIO_SIZE];
+        let fw = b"17FKEMS1.10A0916202013:55:22";
+        let copy_len = fw.len().min(EC_FW_OFFSET_END - EC_FW_OFFSET_START + 1);
+        regs[EC_FW_OFFSET_START..EC_FW_OFFSET_START + copy_len].copy_from_slice(&fw[..copy_len]);
+
+        let cpu = CurvePoints::factory_cpu();
+        let gpu = CurvePoints::factory_gpu();
+        regs[REG_CPU_TEMPS_START as usize..REG_CPU_TEMPS_START as usize + 7]
+            .copy_from_slice(&cpu.temps);
+        regs[REG_CPU_SPEEDS_START as usize..REG_CPU_SPEEDS_START as usize + 7]
+            .copy_from_slice(&cpu.speeds);
+        regs[REG_GPU_TEMPS_START as usize..REG_GPU_TEMPS_START as usize + 7]
+            .copy_from_slice(&gpu.temps);
+        regs[REG_GPU_SPEEDS_START as usize..REG_GPU_SPEEDS_START as usize + 7]
+            .copy_from_slice(&gpu.speeds);
+
+        regs[REG_CPU_TEMP as usize] = 54;
+        regs[REG_CPU_DUTY as usize] = 45;
+        regs[REG_GPU_TEMP as usize] = 46;
+        regs[REG_GPU_DUTY as usize] = 0;
+        regs[REG_FAN1_RPM_HI as usize] = 0x00;
+        regs[REG_FAN1_RPM_LO as usize] = 0xAF; // ~2742 RPM
+        regs[REG_FAN2_RPM_HI as usize] = 0x00;
+        regs[REG_FAN2_RPM_LO as usize] = 0x00;
+        regs[REG_COOLER_BOOST as usize] = 0x02;
+        regs[REG_SHIFT_MODE as usize] = SHIFT_BALANCED;
+        regs[REG_FAN_MODE as usize] = 0x0D;
+        regs[REG_KB_BACKLIGHT as usize] = KB_BACKLIGHT_HIGH_BIT | 0x02;
+        regs[REG_BATTERY_LIMIT as usize] = BATTERY_LIMIT_FLAG_BIT | 80;
+        regs[REG_DEVICE_CTRL as usize] = 0x49 | DEVICE_WEBCAM_BIT;
+        regs[REG_DEVICE_SUPPORT as usize] = DEVICE_SUPPORT_WEBCAM_BIT;
+        regs[REG_POWER_STATUS as usize] = POWER_AC_ONLINE_BIT;
+        regs[REG_BAT_SOC as usize] = 80;
+        regs[REG_BAT_DESIGN_CAP_LO as usize..REG_BAT_DESIGN_CAP_LO as usize + 2]
+            .copy_from_slice(&4500u16.to_le_bytes());
+        regs[REG_BAT_FULL_CAP_LO as usize..REG_BAT_FULL_CAP_LO as usize + 2]
+            .copy_from_slice(&4200u16.to_le_bytes());
+        regs[REG_BAT_REM_CAP_LO as usize..REG_BAT_REM_CAP_LO as usize + 2]
+            .copy_from_slice(&3360u16.to_le_bytes());
+        regs[REG_BAT_VOLTAGE_LO as usize..REG_BAT_VOLTAGE_LO as usize + 2]
+            .copy_from_slice(&12150u16.to_le_bytes());
+
+        Self { regs }
+    }
+}
+
+impl EcBackend for DryRunSnapshotBackend {
+    fn kind(&self) -> BackendKind {
+        BackendKind::DryRunSnapshot
+    }
+
+    fn supports_offset(&self, _offset: u8) -> bool {
+        true
+    }
+
+    fn read_byte(&mut self, offset: u8) -> Result<u8> {
+        Ok(self.regs[offset as usize])
+    }
+
+    fn write_byte(&mut self, offset: u8, _value: u8) -> Result<()> {
+        Err(ControllerError::Unsupported(format!(
+            "0x{offset:02X} anlık görüntü arka ucuna fiziksel yazılamaz"
+        )))
+    }
+
+    fn read_dump(&mut self) -> Result<([u8; EC_MMIO_SIZE], bool)> {
+        Ok((self.regs, true))
+    }
 }
 
 pub struct HybridEc {
@@ -48,9 +133,13 @@ impl HybridEc {
                             Ok(com) => Box::new(com),
                             Err(com_err) => {
                                 errors.push(format!("WMI COM: {com_err}"));
-                                return Err(ControllerError::BackendUnavailable(
-                                    errors.join(" | "),
-                                ));
+                                if dry_run {
+                                    Box::new(DryRunSnapshotBackend::new())
+                                } else {
+                                    return Err(ControllerError::BackendUnavailable(
+                                        errors.join(" | "),
+                                    ));
+                                }
                             }
                         }
                     }
@@ -232,5 +321,24 @@ impl HybridEc {
             status: status.to_string(),
             note: note.to_string(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ec::registers::SHIFT_EXTREME;
+
+    #[test]
+    fn dry_run_snapshot_backend_verifies_ms17fk_signature_and_shadows_writes() {
+        let mut ec = HybridEc::from_backend(Box::new(DryRunSnapshotBackend::new()), true)
+            .expect("open DryRunSnapshotBackend");
+        assert!(ec.signature_ok());
+        assert_eq!(ec.backend_kind(), BackendKind::DryRunSnapshot);
+        assert_eq!(ec.read_byte(REG_SHIFT_MODE).unwrap(), SHIFT_BALANCED);
+
+        ec.write_byte_checked(REG_SHIFT_MODE, SHIFT_EXTREME, "test dry-run shift")
+            .expect("shadow dry-run write");
+        assert_eq!(ec.read_byte(REG_SHIFT_MODE).unwrap(), SHIFT_EXTREME);
     }
 }
