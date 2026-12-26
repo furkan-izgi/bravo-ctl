@@ -1,0 +1,12 @@
+/target/
+/dist/
+/qa-shots/
+/installer/Output/
+/.context_state.md
+*.pdb
+*.dmp
+*.log
+*.log.prev
+*.bak
+*.tmp
+*.tmp.*

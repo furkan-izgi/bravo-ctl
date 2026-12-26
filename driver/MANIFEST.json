@@ -1,0 +1,25 @@
+﻿{
+    "schema_version":  1,
+    "standalone_dir":  "C:\\ProgramData\\BravoCtl\\driver",
+    "files":  [
+                  {
+                      "sha256":  "a3c71d0d687f41ebf3970e7e799cd8c4784557ac50d9728b62f4273f9627cffc",
+                      "name":  "KernCoreLib64.Sys",
+                      "signer":  "CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+                      "service_name":  "WINIO",
+                      "size_bytes":  21368,
+                      "target_path":  "C:\\ProgramData\\BravoCtl\\driver\\KernCoreLib64.Sys",
+                      "authenticode_status":  "Valid"
+                  },
+                  {
+                      "sha256":  "d02e23490f28d7636b13d8b2a8a830c00afdc2ba8747cece9ad9a6dd95fe301f",
+                      "name":  "msiapcfg.dll",
+                      "signer":  "CN=\"Micro-Star International CO., LTD.\", O=\"Micro-Star International CO., LTD.\", L=Zhonghe District, S=New Taipei City, C=TW, SERIALNUMBER=22178368, OID.1.3.6.1.4.1.311.60.2.1.3=TW, OID.2.5.4.15=Private Organization",
+                      "registry_ref":  "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WmiAcpi\\MofImagePath",
+                      "size_bytes":  16624,
+                      "target_path":  "C:\\Windows\\SysWOW64\\msiapcfg.dll",
+                      "authenticode_status":  "Valid"
+                  }
+              ],
+    "target_platform":  "MSI Bravo 17 A4DDR (MS-17FK / 17FKEMS1.10A)"
+}

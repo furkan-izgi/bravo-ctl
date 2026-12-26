@@ -1,0 +1,1143 @@
+import { Theme, CurvePointItem, CustomProfileItem } from "theme.slint";
+import { IconLock, IconUnlock, IconPlus, IconMinus, IconClose } from "icons.slint";
+import {
+    BentoCard,
+    BentoButton,
+    BentoSlider,
+} from "bento_controls.slint";
+import { CurveScope } from "curve_scope.slint";
+
+component EditorialPillSegment inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <color> active-bg: #111214;
+    in property <color> active-fg: #FFFFFF;
+    in property <length> item-height: 26px;
+    in property <length> font-sz: 10.5px;
+    callback clicked();
+
+    height: root.item-height;
+    horizontal-stretch: 1;
+    border-radius: root.item-height / 2;
+    background: root.active
+        ? root.active-bg
+        : (ta.has-hover && root.enabled ? #ECEBE6 : transparent);
+    opacity: root.enabled ? 1.0 : 0.45;
+
+    animate background { duration: 110ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        alignment: center;
+
+        Text {
+            text: root.label;
+            color: root.active
+                ? root.active-fg
+                : (ta.has-hover && root.enabled ? #141518 : #4E5158);
+            font-family: Theme.font-body;
+            font-size: root.font-sz;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component HairlineTogglePill inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> show-lock-icon: false;
+    in property <bool> unlocked-state: false;
+
+    callback clicked();
+
+    height: 28px;
+    border-radius: 14px;
+    background: root.active
+        ? (touch.has-hover ? #25272C : #111214)
+        : (touch.has-hover ? #F8F7F4 : #FFFFFF);
+    border-width: 1px;
+    border-color: root.active
+        ? (touch.has-hover ? #25272C : #111214)
+        : (touch.has-hover ? #BDBBB3 : #D2D0CA);
+
+    animate background { duration: 110ms; easing: ease-out; }
+    animate border-color { duration: 110ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: 6px;
+        alignment: center;
+
+        if root.show-lock-icon: VerticalLayout {
+            alignment: center;
+            if !root.unlocked-state: IconLock {
+                size: 11px;
+                tint: root.active ? #FFFFFF : #646870;
+            }
+            if root.unlocked-state: IconUnlock {
+                size: 11px;
+                tint: root.active ? #FFFFFF : #646870;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: root.active ? #FFFFFF : (touch.has-hover ? #141518 : #4E5158);
+            font-family: Theme.font-body;
+            font-size: 10.5px;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+            animate color { duration: 110ms; easing: ease-out; }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component StepButton inherits Rectangle {
+    in property <bool> is-plus: false;
+    in property <bool> enabled: true;
+
+    callback clicked();
+
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: !root.enabled
+        ? #F8F7F4
+        : (touch.pressed ? #ECEBE6 : (touch.has-hover ? #F8F7F4 : #FFFFFF));
+    border-width: 1px;
+    border-color: !root.enabled
+        ? #E6E5DF
+        : (touch.has-hover ? #B6B4AC : #D2D0CA);
+    opacity: root.enabled ? 1.0 : 0.48;
+
+    animate background { duration: 100ms; easing: ease-out; }
+
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            if root.is-plus: IconPlus {
+                size: 11px;
+                tint: root.enabled ? #141518 : #646870;
+            }
+            if !root.is-plus: IconMinus {
+                size: 11px;
+                tint: root.enabled ? #141518 : #646870;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component CurveBandSlot inherits Rectangle {
+    in property <string> band-label;
+    in property <int> temp-value;
+    in property <int> speed-value;
+    in property <bool> selected: false;
+    in property <bool> is-hw-pt7: false;
+    in property <color> active-speed-accent: #7AC2DE;
+    in property <color> inactive-speed-accent: #4E5158;
+    in property <bool> dimmed: false;
+
+    callback clicked();
+
+    vertical-stretch: 1;
+    opacity: root.dimmed ? 0.55 : 1.0;
+    border-radius: 10px;
+    background: root.selected
+        ? #111214
+        : (touch.has-hover ? #ECEBE6 : #F8F7F4);
+    border-width: 0px;
+
+    animate background { duration: 110ms; easing: ease-out; }
+
+    VerticalLayout {
+        padding-top: 3px;
+        padding-bottom: 3px;
+        spacing: 0px;
+        alignment: center;
+
+        Text {
+            text: root.band-label;
+            color: root.selected
+                ? (root.is-hw-pt7 ? #E8746A : #D0D5DF)
+                : (root.is-hw-pt7 ? #C43D33 : #646870);
+            font-family: Theme.font-mono;
+            font-size: 10.5px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: root.temp-value + "°C";
+            color: root.selected ? #FFFFFF : #141518;
+            font-family: Theme.font-mono;
+            font-size: 11px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: "%" + root.speed-value;
+            color: root.selected
+                ? (root.is-hw-pt7 ? #E8746A : root.active-speed-accent)
+                : (root.is-hw-pt7 ? #C43D33 : root.inactive-speed-accent);
+            font-family: Theme.font-mono;
+            font-size: 10.5px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component SavedProfileChip inherits Rectangle {
+    in property <string> name;
+    in property <bool> active: false;
+
+    callback applied();
+    callback removed();
+
+    height: 30px;
+    min-width: 0px;
+    border-radius: 8px;
+    background: root.active
+        ? #111214
+        : (apply-touch.has-hover || del-touch.has-hover ? #ECEBE6 : #F8F7F4);
+    border-width: 1px;
+    border-color: root.active
+        ? #111214
+        : (apply-touch.has-hover || del-touch.has-hover ? #D2D0CA : #E6E5DF);
+    clip: true;
+
+    animate background { duration: 110ms; easing: ease-out; }
+
+    HorizontalLayout {
+        spacing: 0px;
+
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            background: transparent;
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 4px;
+                alignment: start;
+
+                Text {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: root.name;
+                    color: root.active ? #FFFFFF : #141518;
+                    font-family: Theme.font-body;
+                    font-size: 10.5px;
+                    font-weight: root.active ? 600 : 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            apply-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.applied();
+                }
+            }
+        }
+
+        Rectangle {
+            width: 22px;
+            height: parent.height;
+            background: del-touch.has-hover
+                ? (root.active ? #2A2D34 : #E2E1DC)
+                : transparent;
+
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    IconClose {
+                        size: 9px;
+                        tint: del-touch.has-hover
+                            ? (root.active ? #E8746A : #C43D33)
+                            : (root.active ? #D0D5DF : #646870);
+                    }
+                }
+            }
+
+            del-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.removed();
+                }
+            }
+        }
+    }
+}
+
+export component CurvesView inherits Rectangle {
+    in-out property <int> curve-target: 0;
+    in-out property <int> selected-point: 6;
+    in-out property <bool> monotonic-lock: true;
+    in-out property <bool> unlock-temps: false;
+    in property <bool> curve-dirty: false;
+    in property <int> active-scenario: 1;
+    in property <int> active-fan-mode: 0;
+    in property <bool> cooler-boost: false;
+    in property <bool> mmio-available: false;
+    in property <[CurvePointItem]> cpu-curve-points;
+    in property <[CurvePointItem]> gpu-curve-points;
+    in property <float> live-cpu-x-frac: 0.0;
+    in property <float> live-cpu-y-frac: 0.0;
+    in property <float> live-gpu-x-frac: 0.0;
+    in property <float> live-gpu-y-frac: 0.0;
+    in property <int> cpu-temp: 0;
+    in property <int> cpu-duty: 0;
+    in property <int> cpu-rpm: 0;
+    in property <int> gpu-temp: 0;
+    in property <int> gpu-duty: 0;
+    in property <int> gpu-rpm: 0;
+    in-out property <string> profile-name-draft: "";
+    in property <[CustomProfileItem]> custom-profiles;
+    in property <string> active-profile-id: "";
+
+    callback select-fan-mode(int);
+    callback toggle-cooler-boost(bool);
+    callback update-curve-point(int, int, int, int);
+    callback apply-curves();
+    callback revert-curves();
+    callback reset-factory-curves();
+    callback save-custom-profile(string);
+    callback apply-custom-profile(string);
+    callback delete-custom-profile(string);
+
+    property <bool> is-compare: root.curve-target == 2;
+    property <color> light-active-accent: root.curve-target == 1 ? Theme.accent-gpu : Theme.accent-cpu;
+    property <color> dark-active-accent: root.curve-target == 1 ? #E29E4B : #7AC2DE;
+    property <[CurvePointItem]> active-points: root.curve-target == 1 ? root.gpu-curve-points : root.cpu-curve-points;
+    property <bool> has-selected: root.selected-point >= 0 && root.selected-point < root.active-points.length;
+    property <int> sel-temp: root.has-selected ? root.active-points[root.selected-point].temp : 0;
+    property <int> sel-speed: root.has-selected ? root.active-points[root.selected-point].speed : 0;
+    property <bool> sel-is-pt7: root.has-selected
+        ? root.active-points[root.selected-point].is-hw-pt7
+        : (root.selected-point == 6);
+    property <int> clamped-sel-temp: max(10, min(100, root.sel-temp));
+    property <int> clamped-sel-speed: max(0, min(100, root.sel-speed));
+
+    background: transparent;
+
+    VerticalLayout {
+        padding-left: 28px;
+        padding-right: 28px;
+        padding-top: 10px;
+        padding-bottom: 20px;
+        spacing: 16px;
+
+        // Top Editorial White Toolbar (46px)
+        BentoCard {
+            height: 46px;
+            border-radius: 16px;
+            bg: #FFFFFF;
+            border-col: #E6E5DF;
+            use-gradient: false;
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 12px;
+                alignment: space-between;
+
+                // Left: Channel + Fan Mode pill switches
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 164px;
+                            height: 32px;
+                            border-radius: 16px;
+                            background: #F3F2EE;
+                            border-width: 1px;
+                            border-color: #E6E5DF;
+
+                            HorizontalLayout {
+                                padding: 3px;
+                                spacing: 2px;
+
+                                EditorialPillSegment {
+                                    horizontal-stretch: 1;
+                                    label: "CPU";
+                                    active: root.curve-target == 0;
+                                    item-height: 24px;
+                                    clicked => { root.curve-target = 0; }
+                                }
+
+                                EditorialPillSegment {
+                                    horizontal-stretch: 1;
+                                    label: "GPU";
+                                    active: root.curve-target == 1;
+                                    item-height: 24px;
+                                    clicked => { root.curve-target = 1; }
+                                }
+
+                                EditorialPillSegment {
+                                    horizontal-stretch: 1;
+                                    label: "İkisi";
+                                    active: root.curve-target == 2;
+                                    item-height: 24px;
+                                    clicked => { root.curve-target = 2; }
+                                }
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 1px;
+                            height: 18px;
+                            background: #E6E5DF;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 266px;
+                            height: 32px;
+                            border-radius: 16px;
+                            background: #F3F2EE;
+                            border-width: 1px;
+                            border-color: #E6E5DF;
+
+                            HorizontalLayout {
+                                padding: 3px;
+                                spacing: 2px;
+
+                                EditorialPillSegment {
+                                    horizontal-stretch: 1.0;
+                                    label: "Oto";
+                                    active: !root.cooler-boost && root.active-fan-mode == 0;
+                                    item-height: 24px;
+                                    clicked => { root.select-fan-mode(0); }
+                                }
+
+                                EditorialPillSegment {
+                                    horizontal-stretch: 1.08;
+                                    label: "Sessiz";
+                                    active: !root.cooler-boost && root.active-fan-mode == 1;
+                                    item-height: 24px;
+                                    clicked => { root.select-fan-mode(1); }
+                                }
+
+                                EditorialPillSegment {
+                                    horizontal-stretch: 1.32;
+                                    label: "Gelişmiş";
+                                    active: !root.cooler-boost && root.active-fan-mode == 2;
+                                    item-height: 24px;
+                                    clicked => { root.select-fan-mode(2); }
+                                }
+
+                                EditorialPillSegment {
+                                    horizontal-stretch: 1.05;
+                                    label: "Boost";
+                                    active: root.cooler-boost;
+                                    active-bg: #C43D33;
+                                    active-fg: #FFFFFF;
+                                    item-height: 24px;
+                                    clicked => { root.toggle-cooler-boost(!root.cooler-boost); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Right: Artan & °C Kilidi hairline toggle pills
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: end;
+
+                    VerticalLayout {
+                        alignment: center;
+                        HairlineTogglePill {
+                            label: "Artan";
+                            active: root.monotonic-lock;
+                            show-lock-icon: true;
+                            unlocked-state: !root.monotonic-lock;
+                            clicked => {
+                                root.monotonic-lock = !root.monotonic-lock;
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        HairlineTogglePill {
+                            label: root.unlock-temps ? "°C Serbest" : "°C Kilidi";
+                            active: root.unlock-temps;
+                            show-lock-icon: true;
+                            unlocked-state: root.unlock-temps;
+                            clicked => {
+                                root.unlock-temps = !root.unlock-temps;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Main Deep Obsidian Curve Card
+        BentoCard {
+            vertical-stretch: 1;
+            border-radius: 18px;
+            bg: #0D0E10;
+            border-col: #1E2025;
+            use-gradient: false;
+
+            VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 13px;
+                padding-bottom: 12px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    height: 22px;
+                    spacing: 12px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+
+                        Text {
+                            text: "Fan Eğrisi";
+                            color: #F2F3F6;
+                            font-family: Theme.font-display;
+                            font-size: 14px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        if root.curve-dirty: Text {
+                            text: "Kaydedilmemiş";
+                            color: #E29E4B;
+                            font-family: Theme.font-body;
+                            font-size: 10.5px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: end;
+
+                        Text {
+                            text: "CPU " + root.cpu-temp + "°C · " + root.cpu-rpm + " RPM";
+                            color: #7AC2DE;
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 1px;
+                                height: 12px;
+                                background: #1E2025;
+                            }
+                        }
+
+                        Text {
+                            text: "GPU " + root.gpu-temp + "°C · " + root.gpu-rpm + " RPM";
+                            color: #E29E4B;
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                CurveScope {
+                    vertical-stretch: 1;
+                    preview-only: false;
+                    cooler-boost: root.cooler-boost;
+                    target: root.curve-target;
+                    selected-idx <=> root.selected-point;
+                    unlock-temps: root.unlock-temps;
+                    monotonic-lock: root.monotonic-lock;
+                    cpu-points: root.cpu-curve-points;
+                    gpu-points: root.gpu-curve-points;
+                    live-cpu-x-frac: root.live-cpu-x-frac;
+                    live-cpu-y-frac: root.live-cpu-y-frac;
+                    live-gpu-x-frac: root.live-gpu-x-frac;
+                    live-gpu-y-frac: root.live-gpu-y-frac;
+                    cpu-temp: root.cpu-temp;
+                    cpu-duty: root.cpu-duty;
+                    gpu-temp: root.gpu-temp;
+                    gpu-duty: root.gpu-duty;
+
+                    point-changed(tgt, idx, new-temp, new-speed) => {
+                        root.update-curve-point(tgt, idx, new-temp, new-speed);
+                    }
+                }
+            }
+        }
+
+        // Bottom Deck (168px): two pure white #FFFFFF 18px-rounded cards
+        HorizontalLayout {
+            height: 168px;
+            spacing: 16px;
+
+            // Left Card: Nokta Seçimi
+            BentoCard {
+                horizontal-stretch: 1.45;
+                preferred-width: 0px;
+                min-width: 0px;
+                border-radius: 18px;
+                bg: #FFFFFF;
+                border-col: #E6E5DF;
+                use-gradient: false;
+
+                VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 13px;
+                    padding-bottom: 13px;
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        height: 20px;
+                        alignment: space-between;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+
+                            Text {
+                                text: "Nokta Seçimi";
+                                color: #141518;
+                                font-family: Theme.font-display;
+                                font-size: 12.5px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: root.is-compare
+                                    ? "Karşılaştırma"
+                                    : (root.curve-target == 1 ? "GPU" : "CPU");
+                                color: root.is-compare ? #646870 : root.light-active-accent;
+                                font-family: Theme.font-mono;
+                                font-size: 11px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        if !root.is-compare: Text {
+                            text: "P" + (root.selected-point + 1) + " · " + root.sel-temp + "°C · %" + root.sel-speed;
+                            color: #646870;
+                            font-family: Theme.font-mono;
+                            font-size: 11px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+
+                        if root.is-compare: Text {
+                            text: "Düzenlemek için kanal seçin";
+                            color: #646870;
+                            font-family: Theme.font-body;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Flat P1..P7 tiles
+                    Rectangle {
+                        height: 56px;
+                        background: transparent;
+
+                        HorizontalLayout {
+                            padding-top: 2px;
+                            padding-bottom: 2px;
+                            spacing: 6px;
+
+                            for pt in root.active-points: CurveBandSlot {
+                                horizontal-stretch: 1;
+                                band-label: "P" + (pt.index + 1);
+                                temp-value: pt.temp;
+                                speed-value: pt.speed;
+                                selected: root.selected-point == pt.index;
+                                is-hw-pt7: pt.is-hw-pt7;
+                                active-speed-accent: root.dark-active-accent;
+                                inactive-speed-accent: #4E5158;
+                                dimmed: root.is-compare;
+                                clicked => {
+                                    root.selected-point = pt.index;
+                                }
+                            }
+                        }
+                    }
+
+                    // Temperature (°C) & Fan Speed (%) light sliders + hairline steppers
+                    HorizontalLayout {
+                        height: 46px;
+                        spacing: 14px;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            spacing: 4px;
+                            alignment: center;
+
+                            HorizontalLayout {
+                                height: 18px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    spacing: 5px;
+                                    alignment: start;
+
+                                    Text {
+                                        text: "Sıcaklık (°C)";
+                                        color: #4E5158;
+                                        font-family: Theme.font-body;
+                                        font-size: 11px;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        if !root.unlock-temps: IconLock {
+                                            size: 10.5px;
+                                            tint: #646870;
+                                        }
+                                        if root.unlock-temps: IconUnlock {
+                                            size: 10.5px;
+                                            tint: Theme.accent-gpu;
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: root.sel-temp + "°C";
+                                    color: !root.is-compare && root.unlock-temps
+                                        ? Theme.accent-gpu
+                                        : #646870;
+                                    font-family: Theme.font-mono;
+                                    font-size: 11.5px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                height: 24px;
+                                spacing: 6px;
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    StepButton {
+                                        is-plus: false;
+                                        enabled: !root.is-compare && root.unlock-temps && root.has-selected && root.sel-temp > 10;
+                                        clicked => {
+                                            root.update-curve-point(
+                                                root.curve-target,
+                                                root.selected-point,
+                                                max(10, root.sel-temp - 1),
+                                                root.sel-speed
+                                            );
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    BentoSlider {
+                                        value: root.clamped-sel-temp;
+                                        minimum: 10;
+                                        maximum: 100;
+                                        enabled: !root.is-compare && root.unlock-temps && root.has-selected;
+                                        accent-color: (!root.is-compare && root.unlock-temps) ? Theme.accent-gpu : #B8B6B0;
+                                        changed(v) => {
+                                            if (!root.is-compare && root.has-selected) {
+                                                root.update-curve-point(
+                                                    root.curve-target,
+                                                    root.selected-point,
+                                                    v,
+                                                    root.sel-speed
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    StepButton {
+                                        is-plus: true;
+                                        enabled: !root.is-compare && root.unlock-temps && root.has-selected && root.sel-temp < 100;
+                                        clicked => {
+                                            root.update-curve-point(
+                                                root.curve-target,
+                                                root.selected-point,
+                                                min(100, root.sel-temp + 1),
+                                                root.sel-speed
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 1px;
+                                height: 36px;
+                                background: #ECEBE6;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            spacing: 4px;
+                            alignment: center;
+
+                            HorizontalLayout {
+                                height: 18px;
+                                alignment: space-between;
+
+                                Text {
+                                    text: "Fan Hızı (%)";
+                                    color: #4E5158;
+                                    font-family: Theme.font-body;
+                                    font-size: 11px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+
+                                Text {
+                                    text: "%" + root.sel-speed;
+                                    color: root.is-compare
+                                        ? #646870
+                                        : (root.sel-is-pt7 ? Theme.accent-crimson : root.light-active-accent);
+                                    font-family: Theme.font-mono;
+                                    font-size: 11.5px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                height: 24px;
+                                spacing: 6px;
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    StepButton {
+                                        is-plus: false;
+                                        enabled: !root.is-compare && root.has-selected && root.sel-speed > 0;
+                                        clicked => {
+                                            root.update-curve-point(
+                                                root.curve-target,
+                                                root.selected-point,
+                                                root.sel-temp,
+                                                max(0, root.sel-speed - 1)
+                                            );
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    BentoSlider {
+                                        value: root.clamped-sel-speed;
+                                        minimum: 0;
+                                        maximum: 100;
+                                        enabled: !root.is-compare && root.has-selected;
+                                        accent-color: root.sel-is-pt7 ? Theme.accent-crimson : #141518;
+                                        changed(v) => {
+                                            if (!root.is-compare && root.has-selected) {
+                                                root.update-curve-point(
+                                                    root.curve-target,
+                                                    root.selected-point,
+                                                    root.sel-temp,
+                                                    v
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    StepButton {
+                                        is-plus: true;
+                                        enabled: !root.is-compare && root.has-selected && root.sel-speed < 100;
+                                        clicked => {
+                                            root.update-curve-point(
+                                                root.curve-target,
+                                                root.selected-point,
+                                                root.sel-temp,
+                                                min(100, root.sel-speed + 1)
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Right Card: Uygula & Profiller
+            BentoCard {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                min-width: 0px;
+                border-radius: 18px;
+                bg: #FFFFFF;
+                border-col: #E6E5DF;
+                use-gradient: false;
+
+                VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 13px;
+                    padding-bottom: 13px;
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        height: 20px;
+                        alignment: start;
+                        spacing: 8px;
+
+                        Text {
+                            text: "Uygula & Profiller";
+                            color: #141518;
+                            font-family: Theme.font-display;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Action buttons row
+                    HorizontalLayout {
+                        height: 32px;
+                        spacing: 6px;
+
+                        BentoButton {
+                            horizontal-stretch: 1.35;
+                            label: "EC'ye Uygula";
+                            variant: 1;
+                            enabled: true;
+                            btn-height: 32px;
+                            pad-h: 10px;
+                            font-sz: 11px;
+                            clicked => {
+                                root.apply-curves();
+                            }
+                        }
+
+                        BentoButton {
+                            horizontal-stretch: 0.9;
+                            label: "Geri Al";
+                            variant: 0;
+                            enabled: root.curve-dirty;
+                            btn-height: 32px;
+                            pad-h: 8px;
+                            font-sz: 11px;
+                            clicked => {
+                                root.revert-curves();
+                            }
+                        }
+
+                        BentoButton {
+                            horizontal-stretch: 0.9;
+                            label: "Fabrika";
+                            variant: 0;
+                            enabled: true;
+                            btn-height: 32px;
+                            pad-h: 8px;
+                            font-sz: 11px;
+                            clicked => {
+                                root.reset-factory-curves();
+                            }
+                        }
+                    }
+
+                    // Custom profile save row
+                    HorizontalLayout {
+                        height: 32px;
+                        spacing: 6px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 32px;
+                            border-radius: 8px;
+                            background: #F6F5F1;
+                            border-width: 1px;
+                            border-color: name-input.has-focus ? #111214 : #E2E1DC;
+                            clip: true;
+
+                            if root.profile-name-draft == "": Text {
+                                x: 10px;
+                                y: 0px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text: "Profil adı...";
+                                color: Theme.text-muted;
+                                font-family: Theme.font-body;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                            }
+
+                            name-input := TextInput {
+                                x: 10px;
+                                y: 0px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text <=> root.profile-name-draft;
+                                color: #141518;
+                                font-family: Theme.font-body;
+                                font-size: 11px;
+                                single-line: true;
+                                vertical-alignment: center;
+                                selection-background-color: #2D87AD30;
+                                selection-foreground-color: #141518;
+                                accepted => {
+                                    if (root.profile-name-draft != "") {
+                                        root.save-custom-profile(root.profile-name-draft);
+                                    }
+                                }
+                            }
+                        }
+
+                        BentoButton {
+                            width: 72px;
+                            label: "Kaydet";
+                            variant: 0;
+                            enabled: root.profile-name-draft != "";
+                            btn-height: 32px;
+                            pad-h: 10px;
+                            font-sz: 11px;
+                            clicked => {
+                                root.save-custom-profile(root.profile-name-draft);
+                            }
+                        }
+                    }
+
+                    // Saved profiles strip (up to 3 dot-free light chips)
+                    if root.custom-profiles.length == 0: Text {
+                        height: 30px;
+                        text: "Henüz kayıtlı özel profil yok";
+                        color: #646870;
+                        font-family: Theme.font-body;
+                        font-size: 10.5px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    if root.custom-profiles.length > 0: HorizontalLayout {
+                        height: 30px;
+                        spacing: 6px;
+
+                        if root.custom-profiles.length > 0: SavedProfileChip {
+                            horizontal-stretch: 1;
+                            name: root.custom-profiles[0].name;
+                            active: root.custom-profiles[0].active
+                                || (root.active-profile-id != "" && root.custom-profiles[0].id == root.active-profile-id);
+                            applied => {
+                                root.apply-custom-profile(root.custom-profiles[0].id);
+                            }
+                            removed => {
+                                root.delete-custom-profile(root.custom-profiles[0].id);
+                            }
+                        }
+
+                        if root.custom-profiles.length > 1: SavedProfileChip {
+                            horizontal-stretch: 1;
+                            name: root.custom-profiles[1].name;
+                            active: root.custom-profiles[1].active
+                                || (root.active-profile-id != "" && root.custom-profiles[1].id == root.active-profile-id);
+                            applied => {
+                                root.apply-custom-profile(root.custom-profiles[1].id);
+                            }
+                            removed => {
+                                root.delete-custom-profile(root.custom-profiles[1].id);
+                            }
+                        }
+
+                        if root.custom-profiles.length > 2: SavedProfileChip {
+                            horizontal-stretch: 1;
+                            name: root.custom-profiles[2].name;
+                            active: root.custom-profiles[2].active
+                                || (root.active-profile-id != "" && root.custom-profiles[2].id == root.active-profile-id);
+                            applied => {
+                                root.apply-custom-profile(root.custom-profiles[2].id);
+                            }
+                            removed => {
+                                root.delete-custom-profile(root.custom-profiles[2].id);
+                            }
+                        }
+
+                        if root.custom-profiles.length == 1: Rectangle {
+                            horizontal-stretch: 1;
+                            background: transparent;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

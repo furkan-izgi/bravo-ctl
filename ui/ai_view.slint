@@ -1,0 +1,1228 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, AiActionRow, TelemetrySessionRow, AnalysisFindingRow } from "theme.slint";
+import { BentoCard, BentoToggle, BentoButton } from "bento_controls.slint";
+import { IconRecord, IconStop, IconPulse, IconTerminal, IconCopy, IconShield, IconUndo } from "icons.slint";
+
+component DurationPillOption inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 28px;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    border-radius: 14px;
+    background: root.active
+        ? #111214
+        : (ta.has-hover && root.enabled ? #ECEBE6 : transparent);
+    opacity: root.enabled ? 1.0 : 0.48;
+
+    animate background { duration: 110ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        alignment: center;
+
+        Text {
+            text: root.label;
+            color: root.active
+                ? #FFFFFF
+                : (ta.has-hover && root.enabled ? #141518 : #4E5158);
+            font-family: Theme.font-body;
+            font-size: 10.5px;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component DeckActionButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> is-stop: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    private property <bool> is-hover: ta.has-hover && root.enabled;
+    private property <bool> is-pressed: ta.pressed && root.enabled;
+
+    height: 30px;
+    border-radius: 15px;
+    border-width: 0px;
+    background: root.is-stop
+        ? (root.is-pressed ? #9F2E26 : (root.is-hover ? #B1352C : #C43D33))
+        : (root.is-pressed ? #000000 : (root.is-hover ? #25272C : #111214));
+    opacity: root.enabled ? 1.0 : 0.45;
+
+    animate background { duration: 110ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: root.is-pressed ? 1px : 0px;
+        spacing: 6px;
+        alignment: center;
+
+        VerticalLayout {
+            alignment: center;
+
+            if !root.is-stop: IconRecord {
+                size: 11.5px;
+                tint: #E8746A;
+            }
+            if root.is-stop: IconStop {
+                size: 10.5px;
+                tint: #FFFFFF;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: #FFFFFF;
+            font-size: 10.5px;
+            font-weight: 600;
+            font-family: Theme.font-body;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            if (root.enabled) {
+                root.clicked();
+            }
+        }
+    }
+}
+
+component KpiCell inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+    background: transparent;
+
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 3px;
+        alignment: center;
+
+        Text {
+            text: root.label;
+            color: #646870;
+            font-family: Theme.font-mono;
+            font-size: 10.5px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.value;
+            color: #141518;
+            font-family: Theme.font-mono;
+            font-size: 14px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component AiView inherits Rectangle {
+    in property <bool> ai-allow-writes: true;
+    in property <bool> mcp-connected: false;
+    in property <string> ipc-pipe-name: "\\\\.\\pipe\\BravoCtlRpc_v1";
+
+    in property <int> ring-sample-count: 0;
+    in property <int> ring-capacity: 3600;
+    in property <bool> is-recording: false;
+    in property <string> recording-label: "";
+    in property <string> recording-elapsed-text: "";
+    in property <int> recording-samples: 0;
+    in-out property <int> recording-duration-idx: 1; // 0=30s, 1=2m, 2=5m, 3=15m
+
+    in property <int> health-score: 100;
+    in property <string> analysis-verdict: "Veri toplanıyor...";
+    in property <string> analysis-cpu-stat: "-";
+    in property <string> analysis-gpu-stat: "-";
+    in property <string> analysis-power-stat: "-";
+    in property <string> analysis-hunting-stat: "-";
+    in property <[AnalysisFindingRow]> analysis-findings;
+    in property <[TelemetrySessionRow]> telemetry-sessions;
+    in property <[AiActionRow]> ai-action-rows;
+
+    in property <bool> can-rollback-ai: false;
+    in property <string> rollback-summary: "";
+    in property <string> mcp-exe-command: "bravo-ctl.exe mcp";
+
+    callback toggle-ai-allow-writes(bool);
+    callback start-recording(int); // seconds: 30, 120, 300, 900
+    callback stop-recording();
+    callback refresh-analysis();
+    callback rollback-ai-change();
+    callback copy-mcp-config();
+    callback install-antigravity-mcp();
+
+    private property <bool> rec-pulse-high: true;
+
+    private property <int> selected-duration-secs:
+        root.recording-duration-idx == 0 ? 30 :
+        (root.recording-duration-idx == 1 ? 120 :
+        (root.recording-duration-idx == 2 ? 300 : 900));
+
+    pure function obsidian-ai-fg(status: string) -> color {
+        if (status == "HATA" || status == "BLOCKED" || status == "ENGEL" || status == "REDDEDİLDİ") {
+            return #E8746A;
+        }
+        if (status == "DRY-RUN" || status == "SIM") {
+            return #E29E4B;
+        }
+        return #54C28A;
+    }
+
+    pure function obsidian-ai-bg(status: string) -> color {
+        if (status == "HATA" || status == "BLOCKED" || status == "ENGEL" || status == "REDDEDİLDİ") {
+            return #281515;
+        }
+        if (status == "DRY-RUN" || status == "SIM") {
+            return #261C12;
+        }
+        return #102219;
+    }
+
+    background: transparent;
+
+    Timer {
+        interval: 650ms;
+        running: root.is-recording;
+        triggered() => {
+            root.rec-pulse-high = !root.rec-pulse-high;
+        }
+    }
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-left: 28px;
+        padding-right: 28px;
+        padding-top: 10px;
+        padding-bottom: 20px;
+        spacing: 16px;
+
+        // 1. TOP WHITE SAFETY BAR (48px)
+        BentoCard {
+            height: 48px;
+            vertical-stretch: 0;
+            border-radius: 16px;
+            bg: #FFFFFF;
+            border-col: #E6E5DF;
+            use-gradient: false;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 12px;
+                spacing: 10px;
+                alignment: space-between;
+
+                // Left: AI Yazma İzni toggle
+                HorizontalLayout {
+                    spacing: 9px;
+                    alignment: start;
+
+                    VerticalLayout {
+                        alignment: center;
+                        IconShield {
+                            size: 13.5px;
+                            tint: #4E5158;
+                        }
+                    }
+
+                    Text {
+                        text: "AI Yazma İzni";
+                        color: #141518;
+                        font-family: Theme.font-body;
+                        font-size: 11.5px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        BentoToggle {
+                            checked: root.ai-allow-writes;
+                            enabled: true;
+                            accent-color: #111214;
+                            toggled(next) => {
+                                root.toggle-ai-allow-writes(next);
+                            }
+                        }
+                    }
+                }
+
+                // Right: Geri Al, JSON Kopyala, Antigravity'ye Ekle
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    VerticalLayout {
+                        alignment: center;
+                        if root.can-rollback-ai: BentoButton {
+                            label: "Geri Al";
+                            variant: 0;
+                            enabled: true;
+                            btn-height: 30px;
+                            pad-h: 11px;
+                            font-sz: 10.5px;
+                            clicked => {
+                                root.rollback-ai-change();
+                            }
+                        }
+                        if !root.can-rollback-ai: Rectangle {
+                            height: 30px;
+                            border-radius: 15px;
+                            border-width: 1px;
+                            border-color: #DAD8D2;
+                            background: #F3F2EE;
+
+                            HorizontalLayout {
+                                padding-left: 11px;
+                                padding-right: 11px;
+                                alignment: center;
+
+                                Text {
+                                    text: "Geri Al";
+                                    color: #5B5F67;
+                                    font-size: 10.5px;
+                                    font-weight: 600;
+                                    font-family: Theme.font-body;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        BentoButton {
+                            label: "JSON Kopyala";
+                            variant: 0;
+                            btn-height: 30px;
+                            pad-h: 11px;
+                            font-sz: 10.5px;
+                            clicked => {
+                                root.copy-mcp-config();
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        BentoButton {
+                            label: "Antigravity'ye Ekle";
+                            variant: 1;
+                            btn-height: 30px;
+                            pad-h: 12px;
+                            font-sz: 10.5px;
+                            clicked => {
+                                root.install-antigravity-mcp();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. MAIN 2-COLUMN SPLIT (1.22 : 1.0)
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 16px;
+
+            // LEFT COLUMN: Pure white Telemetri & Analiz card
+            BentoCard {
+                horizontal-stretch: 1.22;
+                preferred-width: 0px;
+                min-width: 0px;
+                border-radius: 20px;
+                bg: #FFFFFF;
+                border-col: #E6E5DF;
+                use-gradient: false;
+
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 10px;
+
+                    // Header row
+                    HorizontalLayout {
+                        height: 26px;
+                        spacing: 8px;
+                        alignment: space-between;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+
+                            VerticalLayout {
+                                alignment: center;
+                                IconPulse {
+                                    size: 14px;
+                                    tint: #4E5158;
+                                }
+                            }
+
+                            Text {
+                                text: "Telemetri & Analiz";
+                                color: #141518;
+                                font-family: Theme.font-display;
+                                font-size: 13.5px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: end;
+
+                            Text {
+                                text: root.ring-sample-count + " / " + root.ring-capacity;
+                                color: #646870;
+                                font-family: Theme.font-mono;
+                                font-size: 10.5px;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                BentoButton {
+                                    label: "Yenile";
+                                    variant: 0;
+                                    btn-height: 26px;
+                                    pad-h: 10px;
+                                    font-sz: 10.5px;
+                                    clicked => {
+                                        root.refresh-analysis();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Duration pills + record/stop button
+                    Rectangle {
+                        height: 40px;
+                        vertical-stretch: 0;
+                        border-radius: 20px;
+                        background: #F8F7F4;
+                        border-width: 1px;
+                        border-color: root.is-recording ? #C43D3366 : #E6E5DF;
+
+                        HorizontalLayout {
+                            padding-left: 5px;
+                            padding-right: 5px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                min-width: 200px;
+                                spacing: 3px;
+                                alignment: start;
+
+                                for label[idx] in ["30 sn", "2 dk", "5 dk", "15 dk"]: VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    preferred-width: 0px;
+                                    alignment: center;
+                                    DurationPillOption {
+                                        label: label;
+                                        active: root.recording-duration-idx == idx;
+                                        enabled: !root.is-recording;
+                                        clicked => {
+                                            root.recording-duration-idx = idx;
+                                        }
+                                    }
+                                }
+                            }
+
+                            if !root.is-recording: VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 0;
+                                DeckActionButton {
+                                    label: "Kaydı Başlat";
+                                    is-stop: false;
+                                    clicked => {
+                                        root.start-recording(root.selected-duration-secs);
+                                    }
+                                }
+                            }
+
+                            if root.is-recording: HorizontalLayout {
+                                horizontal-stretch: 0;
+                                spacing: 8px;
+                                alignment: end;
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 6px;
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: #C43D33;
+                                        opacity: root.rec-pulse-high ? 1.0 : 0.35;
+                                        animate opacity { duration: 500ms; easing: ease-in-out; }
+                                    }
+                                }
+
+                                Text {
+                                    max-width: 128px;
+                                    text: root.recording-elapsed-text != ""
+                                        ? root.recording-elapsed-text
+                                        : (root.recording-samples + " örnek");
+                                    color: #C43D33;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    DeckActionButton {
+                                        label: "Durdur";
+                                        is-stop: true;
+                                        clicked => {
+                                            root.stop-recording();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Borderless 4-column crisp black-ink KPI strip + quiet verdict line
+                    VerticalLayout {
+                        vertical-stretch: 0;
+                        spacing: 6px;
+
+                        Rectangle { height: 1px; background: #ECEBE6; }
+
+                        HorizontalLayout {
+                            height: 58px;
+                            spacing: 0px;
+
+                            KpiCell {
+                                label: "SAĞLIK";
+                                value: root.health-score + "/100";
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle { width: 1px; height: 34px; background: #ECEBE6; }
+                            }
+
+                            KpiCell {
+                                label: "CPU";
+                                value: root.analysis-cpu-stat;
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle { width: 1px; height: 34px; background: #ECEBE6; }
+                            }
+
+                            KpiCell {
+                                label: "GPU";
+                                value: root.analysis-gpu-stat;
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle { width: 1px; height: 34px; background: #ECEBE6; }
+                            }
+
+                            KpiCell {
+                                label: "SALINIM";
+                                value: root.analysis-hunting-stat;
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: #ECEBE6; }
+
+                        Text {
+                            text: (root.analysis-power-stat != "" && root.analysis-power-stat != "-")
+                                ? (root.analysis-verdict + " · Güç: " + root.analysis-power-stat)
+                                : root.analysis-verdict;
+                            color: #4E5158;
+                            font-family: Theme.font-body;
+                            font-size: 11px;
+                            font-weight: 400;
+                            overflow: elide;
+                        }
+                    }
+
+                    // BULGULAR Header
+                    HorizontalLayout {
+                        height: 16px;
+                        alignment: space-between;
+
+                        Text {
+                            text: "BULGULAR";
+                            color: #4E5158;
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: root.analysis-findings.length > 3
+                                ? (root.analysis-findings.length + " bulgu · Kaydır")
+                                : (root.analysis-findings.length + " bulgu");
+                            color: #646870;
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // BULGULAR List (flat #F8F7F4 rounded cards + subtle severity pill badge, NO vertical left bar)
+                    Rectangle {
+                        vertical-stretch: root.analysis-findings.length <= 2 ? 0 : 1.4;
+                        min-height: 92px;
+                        preferred-height: root.analysis-findings.length == 0
+                            ? 96px
+                            : (root.analysis-findings.length == 1 ? 92px : 168px);
+                        max-height: root.analysis-findings.length <= 2 ? 210px : 9999px;
+                        background: transparent;
+                        border-width: 0px;
+                        clip: true;
+
+                        if root.analysis-findings.length == 0: VerticalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            alignment: center;
+                            padding: 16px;
+                            spacing: 4px;
+
+                            Text {
+                                text: "Örnekler toplanıyor...";
+                                color: #141518;
+                                font-family: Theme.font-display;
+                                font-size: 12.5px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "Yeterli telemetri biriktiğinde termal marjin, fan salınımı ve güç bulguları burada listelenir.";
+                                color: #646870;
+                                font-family: Theme.font-body;
+                                font-size: 10.5px;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        if root.analysis-findings.length > 0: ListView {
+                            width: parent.width;
+                            height: parent.height;
+
+                            for f in root.analysis-findings: VerticalLayout {
+                                padding-bottom: 6px;
+
+                                Rectangle {
+                                    border-radius: 12px;
+                                    border-width: 1px;
+                                    border-color: #E9E8E3;
+                                    background: #F8F7F4;
+                                    min-height: 54px;
+                                    clip: true;
+
+                                    VerticalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        padding-top: 8px;
+                                        padding-bottom: 8px;
+                                        spacing: 3px;
+
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            alignment: space-between;
+
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: f.title;
+                                                color: #141518;
+                                                font-family: Theme.font-body;
+                                                font-size: 11.5px;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+
+                                            Rectangle {
+                                                height: 20px;
+                                                border-radius: 6px;
+                                                background: Theme.severity-bg(f.severity);
+
+                                                HorizontalLayout {
+                                                    padding-left: 8px;
+                                                    padding-right: 8px;
+                                                    alignment: center;
+
+                                                    Text {
+                                                        text: f.severity == "critical" ? "KRİTİK" : (f.severity == "warn" ? "UYARI" : "BİLGİ");
+                                                        color: Theme.severity-fg(f.severity);
+                                                        font-family: Theme.font-mono;
+                                                        font-size: 10.5px;
+                                                        font-weight: 700;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if f.detail != "": Text {
+                                            text: f.detail;
+                                            color: #4E5158;
+                                            font-family: Theme.font-body;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+
+                                        if f.recommendation != "": Text {
+                                            text: "Öneri: " + f.recommendation;
+                                            color: #646870;
+                                            font-family: Theme.font-body;
+                                            font-size: 10.5px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.analysis-findings.length > 3: Rectangle {
+                            x: 0px;
+                            y: max(0px, parent.height - 12px);
+                            width: parent.width;
+                            height: 12px;
+                            background: @linear-gradient(180deg, transparent 0%, #FFFFFFE0 100%);
+                        }
+                    }
+
+                    // Compact OTURUMLAR Panel
+                    HorizontalLayout {
+                        height: 16px;
+                        alignment: space-between;
+
+                        Text {
+                            text: "OTURUMLAR";
+                            color: #4E5158;
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: root.telemetry-sessions.length + " oturum";
+                            color: #646870;
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: root.analysis-findings.length <= 2
+                            ? 1
+                            : (root.telemetry-sessions.length == 0 ? 0 : 0.8);
+                        min-height: 78px;
+                        preferred-height: 78px;
+                        border-radius: 14px;
+                        background: #F8F7F4;
+                        border-width: 1px;
+                        border-color: #ECEBE6;
+                        clip: true;
+
+                        if root.telemetry-sessions.length == 0: VerticalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            alignment: center;
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 4px;
+
+                            Text {
+                                text: root.is-recording && root.recording-label != ""
+                                    ? ("Aktif kayıt: " + root.recording-label + " · " + root.recording-samples + " örnek")
+                                    : "Henüz kayıtlı oturum yok";
+                                color: root.is-recording ? #141518 : #4E5158;
+                                font-family: Theme.font-body;
+                                font-size: 11px;
+                                font-weight: 500;
+                                horizontal-alignment: center;
+                            }
+
+                            Text {
+                                text: "Yukarıdaki süre çubuğundan kayıt başlattığınızda oturumlar burada listelenir.";
+                                color: #646870;
+                                font-family: Theme.font-body;
+                                font-size: 10.5px;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        if root.telemetry-sessions.length > 0: ListView {
+                            width: parent.width;
+                            height: parent.height;
+
+                            for sess[idx] in root.telemetry-sessions: Rectangle {
+                                height: 32px;
+                                background: Math.mod(idx, 2) == 0 ? #FFFFFF : transparent;
+
+                                Rectangle {
+                                    x: 8px;
+                                    y: parent.height - 1px;
+                                    width: max(0px, parent.width - 16px);
+                                    height: 1px;
+                                    background: #ECEBE6;
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 8px;
+
+                                    if sess.active: VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 5px;
+                                            height: 5px;
+                                            border-radius: 2.5px;
+                                            background: #C43D33;
+                                        }
+                                    }
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: sess.label;
+                                        color: #141518;
+                                        font-family: Theme.font-body;
+                                        font-size: 10.5px;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        max-width: 190px;
+                                        text: sess.meta;
+                                        color: #646870;
+                                        font-family: Theme.font-mono;
+                                        font-size: 10.5px;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        width: 78px;
+                                        text: sess.samples + " örnek";
+                                        color: #4E5158;
+                                        font-family: Theme.font-mono;
+                                        font-size: 10.5px;
+                                        font-weight: 600;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // RIGHT COLUMN: Deep obsidian #0D0E10 MCP & Denetim console
+            BentoCard {
+                horizontal-stretch: 1.0;
+                preferred-width: 0px;
+                min-width: 0px;
+                border-radius: 20px;
+                bg: #0D0E10;
+                border-col: #1E2025;
+                use-gradient: false;
+
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 10px;
+
+                    // Header row
+                    HorizontalLayout {
+                        height: 26px;
+                        spacing: 8px;
+                        alignment: start;
+
+                        VerticalLayout {
+                            alignment: center;
+                            IconTerminal {
+                                size: 14px;
+                                tint: #A4AAB6;
+                            }
+                        }
+
+                        Text {
+                            text: "MCP & Denetim";
+                            color: #F2F3F6;
+                            font-family: Theme.font-display;
+                            font-size: 13.5px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    // Copyable dark mono command strip + quiet summary line
+                    VerticalLayout {
+                        vertical-stretch: 0;
+                        spacing: 7px;
+
+                        Rectangle {
+                            height: 36px;
+                            border-radius: 10px;
+                            background: #16171A;
+                            border-width: 1px;
+                            border-color: #26282F;
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 6px;
+                                spacing: 6px;
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.mcp-exe-command;
+                                    color: #F2F3F6;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+
+                                    Rectangle {
+                                        width: 24px;
+                                        height: 24px;
+                                        border-radius: 6px;
+                                        border-width: 1px;
+                                        border-color: copy-ta.has-hover ? #343844 : transparent;
+                                        background: copy-ta.pressed
+                                            ? #282B34
+                                            : (copy-ta.has-hover ? #20232B : transparent);
+
+                                        animate background { duration: 110ms; easing: ease-out; }
+                                        animate border-color { duration: 110ms; easing: ease-out; }
+
+                                        IconCopy {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            size: 12.5px;
+                                            tint: copy-ta.has-hover ? #F2F3F6 : #A4AAB6;
+                                        }
+
+                                        copy-ta := TouchArea {
+                                            mouse-cursor: MouseCursor.pointer;
+                                            clicked => {
+                                                root.copy-mcp-config();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            height: 16px;
+                            spacing: 6px;
+                            alignment: start;
+
+                            if root.can-rollback-ai: VerticalLayout {
+                                alignment: center;
+                                IconUndo {
+                                    size: 10.5px;
+                                    tint: #E29E4B;
+                                }
+                            }
+
+                            if root.can-rollback-ai: Text {
+                                horizontal-stretch: 1;
+                                text: "Geri dönüş hazır: " + root.rollback-summary;
+                                color: #E29E4B;
+                                font-family: Theme.font-body;
+                                font-size: 10.5px;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            if !root.can-rollback-ai: Text {
+                                horizontal-stretch: 1;
+                                text: "17 araç · 3 kaynak · JSON-RPC 2.0 · Güvenli geri alma";
+                                color: #8C93A2;
+                                font-family: Theme.font-mono;
+                                font-size: 10.5px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    // Section header for DENETİM GÜNLÜĞÜ
+                    HorizontalLayout {
+                        height: 16px;
+                        alignment: space-between;
+
+                        Text {
+                            text: "DENETİM GÜNLÜĞÜ";
+                            color: #A4AAB6;
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: root.ai-action-rows.length + " kayıt";
+                            color: #8C93A2;
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Obsidian DENETİM GÜNLÜĞÜ Table (1px #1E2025 header rule)
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: transparent;
+                        border-width: 0px;
+                        clip: true;
+
+                        VerticalLayout {
+                            spacing: 0px;
+
+                            Rectangle {
+                                height: 26px;
+                                background: transparent;
+
+                                Rectangle {
+                                    x: 0px;
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: #1E2025;
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 6px;
+
+                                    Text {
+                                        width: 62px;
+                                        horizontal-stretch: 0;
+                                        text: "SAAT";
+                                        color: #8C93A2;
+                                        font-family: Theme.font-mono;
+                                        font-size: 10.5px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        width: 108px;
+                                        horizontal-stretch: 0;
+                                        text: "ARAÇ";
+                                        color: #8C93A2;
+                                        font-family: Theme.font-mono;
+                                        font-size: 10.5px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: "ÖZET";
+                                        color: #8C93A2;
+                                        font-family: Theme.font-mono;
+                                        font-size: 10.5px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        width: 78px;
+                                        horizontal-stretch: 0;
+                                        text: "DURUM";
+                                        color: #8C93A2;
+                                        font-family: Theme.font-mono;
+                                        font-size: 10.5px;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+
+                            // Calm obsidian borderless empty state
+                            if root.ai-action-rows.length == 0: VerticalLayout {
+                                vertical-stretch: 1;
+                                alignment: center;
+                                padding: 24px;
+                                spacing: 6px;
+
+                                Text {
+                                    text: "MCP Bağlantısı Hazır";
+                                    color: #F2F3F6;
+                                    font-family: Theme.font-display;
+                                    font-size: 12.5px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                }
+
+                                HorizontalLayout {
+                                    alignment: center;
+                                    padding-left: 108px;
+                                    padding-right: 108px;
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: "AI aracı bağlandığında yapılan okumalar, analizler ve ayar değişiklikleri burada listelenir.";
+                                        color: #8C93A2;
+                                        font-family: Theme.font-body;
+                                        font-size: 10.5px;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                }
+
+                                Text {
+                                    text: "Canlı koruma ve geri alma etkin";
+                                    color: #8C93A2;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    horizontal-alignment: center;
+                                }
+                            }
+
+                            // Scrollable Audit Rows
+                            if root.ai-action-rows.length > 0: ListView {
+                                vertical-stretch: 1;
+
+                                for entry[idx] in root.ai-action-rows: Rectangle {
+                                    height: 32px;
+                                    background: Math.mod(idx, 2) == 0 ? #16171A : transparent;
+
+                                    Rectangle {
+                                        x: 8px;
+                                        y: parent.height - 1px;
+                                        width: max(0px, parent.width - 16px);
+                                        height: 1px;
+                                        background: #1E2025;
+                                    }
+
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        spacing: 6px;
+
+                                        Text {
+                                            width: 62px;
+                                            horizontal-stretch: 0;
+                                            text: entry.time;
+                                            color: #8C93A2;
+                                            font-family: Theme.font-mono;
+                                            font-size: 10.5px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            width: 108px;
+                                            horizontal-stretch: 0;
+                                            text: entry.tool;
+                                            color: #A4AAB6;
+                                            font-family: Theme.font-mono;
+                                            font-size: 10.5px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: entry.summary;
+                                            color: #F2F3F6;
+                                            font-family: Theme.font-body;
+                                            font-size: 10.5px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+
+                                        VerticalLayout {
+                                            width: 78px;
+                                            horizontal-stretch: 0;
+                                            alignment: center;
+
+                                            Rectangle {
+                                                height: 20px;
+                                                border-radius: 5px;
+                                                background: root.obsidian-ai-bg(entry.status);
+
+                                                HorizontalLayout {
+                                                    padding-left: 6px;
+                                                    padding-right: 6px;
+                                                    alignment: center;
+
+                                                    Text {
+                                                        text: entry.status;
+                                                        color: root.obsidian-ai-fg(entry.status);
+                                                        font-family: Theme.font-mono;
+                                                        font-size: 10.5px;
+                                                        font-weight: 700;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                        overflow: elide;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

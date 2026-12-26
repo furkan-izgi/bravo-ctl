@@ -1,0 +1,1605 @@
+import { Theme } from "theme.slint";
+import {
+    BentoToggle,
+    CircleArrowButton,
+} from "bento_controls.slint";
+import {
+    IconFan,
+    IconPulse,
+    IconVolumeMute,
+    IconLaminar,
+    IconGauge,
+    IconFaders,
+    IconBatteryCell,
+    IconSnowflake,
+    IconBattery,
+    IconBolt,
+    IconKeyboard,
+    IconCamera,
+    IconArrowUpRight,
+} from "icons.slint";
+
+component DarkWindowPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 24px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: root.active ? #E2E5EC : (ta.has-hover ? #444954 : #2A2C34);
+    background: root.active ? #16171A : (ta.has-hover ? #16171A : transparent);
+
+    animate background { duration: 100ms; easing: ease-out; }
+    animate border-color { duration: 100ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+
+        Text {
+            text: root.label;
+            color: root.active ? Theme.text-on-dark : (ta.has-hover ? #C8CDD8 : Theme.text-on-dark-muted);
+            font-family: Theme.font-mono;
+            font-size: 11px;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component DarkFanSegItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: root.active ? #4C515E : transparent;
+    background: root.active
+        ? #23252C
+        : (ta.has-hover ? #1A1C22 : transparent);
+
+    animate background { duration: 110ms; easing: ease-out; }
+    animate border-color { duration: 110ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 4px;
+        alignment: center;
+
+        if root.active: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 4.5px;
+                height: 4.5px;
+                border-radius: 2.25px;
+                background: Theme.accent-citron;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: root.active
+                ? #F2F3F6
+                : (ta.has-hover ? #DCE0E8 : #A4AAB6);
+            font-family: Theme.font-body;
+            font-size: 10.5px;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component CompactToggleCard inherits Rectangle {
+    in property <bool> is-camera: false;
+    in property <string> label;
+    in property <string> subtitle;
+    in property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    vertical-stretch: 1;
+    min-height: 68px;
+    border-radius: 18px;
+    border-width: 1px;
+    border-color: Theme.border-card;
+    background: #FFFFFF;
+    opacity: root.enabled ? 1.0 : 0.56;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 10px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 10px;
+            alignment: start;
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+
+                Rectangle {
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 15px;
+                    background: Theme.bg-canvas;
+
+                    if !root.is-camera: IconBolt {
+                        x: 7.5px;
+                        y: 7.5px;
+                        size: 15px;
+                        tint: Theme.text-primary;
+                    }
+                    if root.is-camera: IconCamera {
+                        x: 7.5px;
+                        y: 7.5px;
+                        size: 15px;
+                        tint: Theme.text-primary;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 1px;
+
+                Text {
+                    text: root.label;
+                    color: Theme.text-primary;
+                    font-family: Theme.font-body;
+                    font-size: 12px;
+                    font-weight: 500;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.subtitle;
+                    color: Theme.text-muted;
+                    font-family: Theme.font-body;
+                    font-size: 11px;
+                    font-weight: 400;
+                    overflow: elide;
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+
+            BentoToggle {
+                checked: root.checked;
+                enabled: root.enabled;
+                accent-color: Theme.text-primary;
+                toggled(next) => { root.toggled(next); }
+            }
+        }
+    }
+}
+
+export component OverviewView inherits Rectangle {
+    in property <image> dual-fan-img;
+    in property <image> hist-chart-img;
+    in property <int> active-scenario: 1;
+    in property <int> active-fan-mode: 0;
+    in property <bool> cooler-boost: false;
+
+    in property <int> cpu-temp: 0;
+    in property <int> cpu-duty: 0;
+    in property <int> cpu-rpm: 0;
+    in property <int> gpu-temp: 0;
+    in property <int> gpu-duty: 0;
+    in property <int> gpu-rpm: 0;
+
+    // Live temperature history chart paths & metrics
+    in property <string> cpu-hist-line: "";
+    in property <string> cpu-hist-fill: "";
+    in property <float> cpu-hist-last-y-frac: 0.5;
+    in property <string> gpu-hist-line: "";
+    in property <string> gpu-hist-fill: "";
+    in property <float> gpu-hist-last-y-frac: 0.5;
+    in property <int> chart-window-idx: 0;
+    in property <string> chart-summary-text: "";
+
+    in property <int> battery-limit: 100;
+    in property <bool> battery-limit-available: true;
+    in property <int> battery-soc: 0;
+    in property <bool> battery-ac: false;
+    in property <string> battery-w: "0.0 W";
+    in property <string> battery-health: "-";
+    in property <int> health-score: 100;
+    in property <string> analysis-verdict: "Veri toplanıyor...";
+    in property <bool> is-recording: false;
+    in property <bool> low-latency: false;
+    in property <int> kb-backlight: 0;
+    in property <bool> webcam-enabled: true;
+    in property <bool> webcam-supported: true;
+
+    callback select-scenario(int);
+    callback select-fan-mode(int);
+    callback toggle-cooler-boost(bool);
+    callback open-curves-tab();
+    callback open-hardware-tab();
+    callback open-ai-tab();
+    callback select-chart-window(int);
+    callback set-battery-limit(int);
+    callback toggle-low-latency(bool);
+    callback set-kb-backlight(int);
+    callback toggle-webcam(bool);
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: 0px;
+        spacing: 0px;
+
+        // Upper Editorial Pearl Stage
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            background: transparent;
+
+            HorizontalLayout {
+                padding-left: 28px;
+                padding-right: 28px;
+                padding-top: 8px;
+                padding-bottom: 18px;
+                spacing: 24px;
+
+                // Left Hero Column
+                VerticalLayout {
+                    horizontal-stretch: 1.24;
+                    preferred-width: 0px;
+                    min-width: 0px;
+                    spacing: 10px;
+
+                    // Header row
+                    HorizontalLayout {
+                        height: 34px;
+                        vertical-stretch: 0;
+                        alignment: space-between;
+                        spacing: 12px;
+
+                        Text {
+                            text: "Termal Kontrol";
+                            color: Theme.ink-primary;
+                            font-family: Theme.font-display;
+                            font-size: 24px;
+                            font-weight: 600;
+                            vertical-alignment: bottom;
+                        }
+
+                        VerticalLayout {
+                            alignment: end;
+                            padding-bottom: 4px;
+
+                            Text {
+                                text: "Ryzen 7 4800H · RX 5500M";
+                                color: Theme.text-muted;
+                                font-family: Theme.font-body;
+                                font-size: 11px;
+                                font-weight: 500;
+                                horizontal-alignment: right;
+                            }
+                        }
+                    }
+
+                    // Sculpted Dual-Fan + Flanked Curved Arcs Hero (responsive scale of 680x300)
+                    // LEFT_CX=251, RIGHT_CX=429, DISC_R=80, ARC_R=148, TICK_MAJOR_OUTER_R=162.5
+                    // Leftmost tick tip: 88.5, left corridor mid: 137.0
+                    // Right corridor mid: 543.0, rightmost tick tip: 591.5
+                    hero-box := Rectangle {
+                        vertical-stretch: 1;
+                        min-height: 210px;
+                        background: transparent;
+
+                        private property <float> s: Math.clamp(((self.width / 1px) - 228.0) / 503.0, 0.62, 0.76);
+
+                        fan-img := Image {
+                            width: 680px * hero-box.s;
+                            height: 300px * hero-box.s;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            source: root.dual-fan-img;
+                            image-fit: contain;
+                        }
+
+                        // Far-left CPU telemetry block
+                        VerticalLayout {
+                            x: fan-img.x + (88.5px * hero-box.s) - 10px - self.width;
+                            y: fan-img.y + (fan-img.height - 82px) / 2;
+                            width: 104px;
+                            height: 82px;
+                            alignment: center;
+                            spacing: 1px;
+
+                            Text {
+                                text: "CPU";
+                                color: Theme.text-muted;
+                                font-family: Theme.font-body;
+                                font-size: 11px;
+                                font-weight: 600;
+                                horizontal-alignment: right;
+                            }
+
+                            Text {
+                                text: root.cpu-temp + "°C";
+                                color: Theme.thermal-color(root.cpu-temp, Theme.ink-primary);
+                                font-family: Theme.font-mono;
+                                font-size: 34px;
+                                font-weight: 600;
+                                horizontal-alignment: right;
+                            }
+
+                            Text {
+                                text: root.cpu-rpm + " RPM";
+                                color: Theme.text-secondary;
+                                font-family: Theme.font-mono;
+                                font-size: 12.5px;
+                                font-weight: 500;
+                                horizontal-alignment: right;
+                            }
+                        }
+
+                        // Inner-left duty % between left arc and disc
+                        Text {
+                            x: fan-img.x + (137.0px * hero-box.s) - 21px;
+                            y: fan-img.y + (fan-img.height - 22px) / 2;
+                            width: 42px;
+                            height: 22px;
+                            text: "%" + (root.cooler-boost ? 100 : root.cpu-duty);
+                            color: root.cooler-boost ? Theme.accent-crimson : Theme.ink-primary;
+                            font-family: Theme.font-mono;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        // Inner-right duty % between right disc and arc
+                        Text {
+                            x: fan-img.x + (543.0px * hero-box.s) - 21px;
+                            y: fan-img.y + (fan-img.height - 22px) / 2;
+                            width: 42px;
+                            height: 22px;
+                            text: "%" + (root.cooler-boost ? 100 : root.gpu-duty);
+                            color: root.cooler-boost ? Theme.accent-crimson : Theme.ink-primary;
+                            font-family: Theme.font-mono;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        // Far-right GPU telemetry block
+                        VerticalLayout {
+                            x: fan-img.x + (591.5px * hero-box.s) + 10px;
+                            y: fan-img.y + (fan-img.height - 82px) / 2;
+                            width: 104px;
+                            height: 82px;
+                            alignment: center;
+                            spacing: 1px;
+
+                            Text {
+                                text: "GPU";
+                                color: Theme.text-muted;
+                                font-family: Theme.font-body;
+                                font-size: 11px;
+                                font-weight: 600;
+                                horizontal-alignment: left;
+                            }
+
+                            Text {
+                                text: root.gpu-temp + "°C";
+                                color: Theme.thermal-color(root.gpu-temp, Theme.ink-primary);
+                                font-family: Theme.font-mono;
+                                font-size: 34px;
+                                font-weight: 600;
+                                horizontal-alignment: left;
+                            }
+
+                            Text {
+                                text: root.gpu-rpm + " RPM";
+                                color: Theme.text-secondary;
+                                font-family: Theme.font-mono;
+                                font-size: 12.5px;
+                                font-weight: 500;
+                                horizontal-alignment: left;
+                            }
+                        }
+                    }
+                }
+
+                // Right Atmospheric 2x2 Editorial Card Cluster
+                VerticalLayout {
+                    horizontal-stretch: 1.0;
+                    preferred-width: 0px;
+                    min-width: 0px;
+                    spacing: 14px;
+
+                    // Row 1: Frosted Glass Soğutma Modu + Pure White Pil Limiti
+                    HorizontalLayout {
+                        vertical-stretch: 1.08;
+                        spacing: 14px;
+
+                        // Frosted Translucent Glass Hero Card
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            border-radius: 20px;
+                            background: glass-ta.pressed ? #121418DC : (glass-ta.has-hover ? #202329CE : #181A1EC2);
+                            border-width: 1px;
+                            border-color: #FFFFFF55;
+
+                            animate background { duration: 120ms; easing: ease-out; }
+
+                            // Card body cycles cooling mode (sits behind CircleArrowButton)
+                            glass-ta := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => {
+                                    if (root.active-scenario == 2) {
+                                        root.select-scenario(1);
+                                    } else if (root.active-scenario == 1) {
+                                        root.select-scenario(0);
+                                    } else if (root.active-scenario == 0) {
+                                        root.select-scenario(4);
+                                    } else if (root.active-scenario == 4) {
+                                        root.select-scenario(3);
+                                    } else {
+                                        root.select-scenario(2);
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                padding: 16px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    height: 34px;
+                                    alignment: space-between;
+
+                                    Rectangle {
+                                        width: 34px;
+                                        height: 34px;
+                                        border-radius: 17px;
+                                        border-width: 1px;
+                                        border-color: #FFFFFF66;
+                                        background: #FFFFFF14;
+
+                                        if root.cooler-boost && root.active-scenario != 4: IconSnowflake {
+                                            x: 9px;
+                                            y: 9px;
+                                            size: 16px;
+                                            tint: #FFFFFF;
+                                        }
+                                        if !root.cooler-boost && root.active-scenario == 2: IconVolumeMute {
+                                            x: 9px;
+                                            y: 9px;
+                                            size: 16px;
+                                            tint: #FFFFFF;
+                                        }
+                                        if !root.cooler-boost && root.active-scenario == 1: IconLaminar {
+                                            x: 9px;
+                                            y: 9px;
+                                            size: 16px;
+                                            tint: #FFFFFF;
+                                        }
+                                        if !root.cooler-boost && root.active-scenario == 0: IconGauge {
+                                            x: 9px;
+                                            y: 9px;
+                                            size: 16px;
+                                            tint: #FFFFFF;
+                                        }
+                                        if root.active-scenario == 4: IconFaders {
+                                            x: 9px;
+                                            y: 9px;
+                                            size: 16px;
+                                            tint: #FFFFFF;
+                                        }
+                                        if !root.cooler-boost && root.active-scenario == 3: IconBatteryCell {
+                                            x: 9px;
+                                            y: 9px;
+                                            size: 16px;
+                                            tint: #FFFFFF;
+                                        }
+                                    }
+
+                                    CircleArrowButton {
+                                        dark-fill: false;
+                                        clicked => { root.open-curves-tab(); }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 10px;
+                                    alignment: end;
+
+                                    VerticalLayout {
+                                        spacing: 2px;
+
+                                        Text {
+                                            text: (root.cooler-boost && root.active-scenario == 4)
+                                                ? "Soğutma Modu · Cooler Boost"
+                                                : "Soğutma Modu";
+                                            color: #FFFFFFEB;
+                                            font-family: Theme.font-body;
+                                            font-size: 11.5px;
+                                            font-weight: 500;
+                                        }
+
+                                        Text {
+                                            text: (root.cooler-boost && root.active-scenario != 4)
+                                                ? "Cooler Boost"
+                                                : Theme.scenario-label(root.active-scenario);
+                                            color: #FFFFFF;
+                                            font-family: Theme.font-display;
+                                            font-size: 19px;
+                                            font-weight: 600;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    // 5 pill indicators matching cycle order: 2 -> 1 -> 0 -> 4 -> 3
+                                    HorizontalLayout {
+                                        spacing: 5px;
+                                        alignment: start;
+
+                                        for slot in [2, 1, 0, 4, 3]: Rectangle {
+                                            width: ((!root.cooler-boost || root.active-scenario == 4) && root.active-scenario == slot) ? 20px : 5px;
+                                            height: 4px;
+                                            border-radius: 2px;
+                                            background: ((!root.cooler-boost || root.active-scenario == 4) && root.active-scenario == slot)
+                                                ? #FFFFFF
+                                                : #FFFFFF55;
+
+                                            animate width { duration: 160ms; easing: ease-out; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Pure White Pil Limiti Card
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            border-radius: 20px;
+                            border-width: 1px;
+                            border-color: Theme.border-card;
+                            background: #FFFFFF;
+                            opacity: root.battery-limit-available ? 1.0 : 0.6;
+
+                            VerticalLayout {
+                                padding: 16px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    height: 34px;
+                                    alignment: space-between;
+
+                                    Rectangle {
+                                        width: 34px;
+                                        height: 34px;
+                                        border-radius: 17px;
+                                        background: Theme.bg-canvas;
+
+                                        IconBattery {
+                                            x: 9px;
+                                            y: 9px;
+                                            size: 16px;
+                                            tint: Theme.text-primary;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        BentoToggle {
+                                            checked: root.battery-limit <= 80;
+                                            enabled: root.battery-limit-available;
+                                            accent-color: Theme.text-primary;
+                                            toggled(on) => { root.set-battery-limit(on ? 80 : 100); }
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 1px;
+                                    alignment: end;
+
+                                    Text {
+                                        text: "Pil Limiti";
+                                        color: Theme.text-muted;
+                                        font-family: Theme.font-body;
+                                        font-size: 12px;
+                                        font-weight: 500;
+                                    }
+
+                                    Text {
+                                        text: root.battery-limit-available
+                                            ? ("%" + root.battery-limit)
+                                            : "N/A";
+                                        color: Theme.ink-primary;
+                                        font-family: Theme.font-mono;
+                                        font-size: 28px;
+                                        font-weight: 600;
+                                    }
+
+                                    Text {
+                                        text: !root.battery-limit-available
+                                            ? "Salt-okunur"
+                                            : (root.battery-limit <= 80 ? "Koruma etkin" : "Tam şarj");
+                                        color: Theme.text-muted;
+                                        font-family: Theme.font-body;
+                                        font-size: 10.5px;
+                                        font-weight: 400;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Row 2: Pure White Klavye Işığı + Stacked Compact Cards
+                    HorizontalLayout {
+                        vertical-stretch: 1.0;
+                        spacing: 14px;
+
+                        // Pure White Klavye Işığı Card (cycles 0->1->2->3->0 on click)
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            border-radius: 20px;
+                            border-width: 1px;
+                            border-color: kb-ta.has-hover ? #D2D0CA : Theme.border-card;
+                            background: kb-ta.pressed ? #F2F1EC : (kb-ta.has-hover ? #FAF9F6 : #FFFFFF);
+
+                            animate background { duration: 110ms; easing: ease-out; }
+                            animate border-color { duration: 110ms; easing: ease-out; }
+
+                            kb-ta := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => {
+                                    root.set-kb-backlight(root.kb-backlight >= 3 ? 0 : root.kb-backlight + 1);
+                                }
+                            }
+
+                            VerticalLayout {
+                                padding: 16px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    height: 34px;
+                                    alignment: space-between;
+
+                                    Rectangle {
+                                        width: 34px;
+                                        height: 34px;
+                                        border-radius: 17px;
+                                        background: Theme.bg-canvas;
+
+                                        IconKeyboard {
+                                            x: 9px;
+                                            y: 9px;
+                                            size: 16px;
+                                            tint: Theme.text-primary;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+
+                                        Rectangle {
+                                            height: 24px;
+                                            border-radius: 12px;
+                                            background: #F3F2EE;
+                                            border-width: 1px;
+                                            border-color: #E2E1DC;
+
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                alignment: center;
+
+                                                Text {
+                                                    text: root.kb-backlight == 0 ? "Kapalı"
+                                                        : (root.kb-backlight == 1 ? "Düşük"
+                                                        : (root.kb-backlight == 2 ? "Orta" : "Yüksek"));
+                                                    color: Theme.text-primary;
+                                                    font-family: Theme.font-body;
+                                                    font-size: 10.5px;
+                                                    font-weight: 500;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    alignment: end;
+
+                                    VerticalLayout {
+                                        spacing: 1px;
+
+                                        Text {
+                                            text: "Klavye Işığı";
+                                            color: Theme.text-muted;
+                                            font-family: Theme.font-body;
+                                            font-size: 12px;
+                                            font-weight: 500;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            text: root.kb-backlight + "/3";
+                                            color: Theme.ink-primary;
+                                            font-family: Theme.font-mono;
+                                            font-size: 24px;
+                                            font-weight: 600;
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 5px;
+                                        alignment: start;
+
+                                        for lvl in [1, 2, 3]: Rectangle {
+                                            width: 22px;
+                                            height: 4px;
+                                            border-radius: 2px;
+                                            background: root.kb-backlight >= lvl
+                                                ? Theme.ink-primary
+                                                : #DFDED8;
+
+                                            animate background { duration: 120ms; easing: ease-out; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Stacked Compact Pure White Toggle Cards
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            spacing: 14px;
+
+                            CompactToggleCard {
+                                is-camera: false;
+                                label: "Düşük Gecikme";
+                                subtitle: root.low-latency ? "CPU Idle kapalı" : "CPU Idle etkin";
+                                checked: root.low-latency;
+                                toggled(on) => { root.toggle-low-latency(on); }
+                            }
+
+                            CompactToggleCard {
+                                is-camera: true;
+                                label: "Kamera";
+                                subtitle: !root.webcam-supported
+                                    ? "Desteklenmiyor"
+                                    : (root.webcam-enabled ? "Açık" : "Kapalı");
+                                checked: root.webcam-enabled;
+                                enabled: root.webcam-supported;
+                                toggled(on) => { root.toggle-webcam(on); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Lower Full-Width Deep Obsidian Deck (242px)
+        Rectangle {
+            height: 242px;
+            vertical-stretch: 0;
+            background: Theme.bg-dark;
+
+            HorizontalLayout {
+                padding-left: 28px;
+                padding-right: 28px;
+                padding-top: 16px;
+                padding-bottom: 16px;
+                spacing: 28px;
+
+                // Left: Sıcaklık Geçmişi live scope
+                VerticalLayout {
+                    horizontal-stretch: 1.24;
+                    preferred-width: 0px;
+                    min-width: 0px;
+                    spacing: 8px;
+
+                    HorizontalLayout {
+                        height: 26px;
+                        vertical-stretch: 0;
+                        alignment: space-between;
+                        spacing: 12px;
+
+                        Text {
+                            text: "Sıcaklık Geçmişi";
+                            color: Theme.text-on-dark;
+                            font-family: Theme.font-display;
+                            font-size: 14.5px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: end;
+
+                            DarkWindowPill {
+                                label: "1 dk";
+                                active: root.chart-window-idx == 0;
+                                clicked => { root.select-chart-window(0); }
+                            }
+                            DarkWindowPill {
+                                label: "5 dk";
+                                active: root.chart-window-idx == 1;
+                                clicked => { root.select-chart-window(1); }
+                            }
+                            DarkWindowPill {
+                                label: "15 dk";
+                                active: root.chart-window-idx == 2;
+                                clicked => { root.select-chart-window(2); }
+                            }
+                            DarkWindowPill {
+                                label: "1 sa";
+                                active: root.chart-window-idx == 3;
+                                clicked => { root.select-chart-window(3); }
+                            }
+                        }
+                    }
+
+                    // Plot region + Y axis + dynamic X ticks
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 8px;
+
+                        Rectangle {
+                            width: 40px;
+                            horizontal-stretch: 0;
+
+                            Text {
+                                x: 0px;
+                                y: plot.height * 0.0 - 7px;
+                                width: parent.width;
+                                height: 14px;
+                                text: "100°C";
+                                color: Theme.text-on-dark-muted;
+                                font-family: Theme.font-mono;
+                                font-size: 10.5px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                x: 0px;
+                                y: plot.height * 0.3333 - 7px;
+                                width: parent.width;
+                                height: 14px;
+                                text: "75°C";
+                                color: Theme.text-on-dark-muted;
+                                font-family: Theme.font-mono;
+                                font-size: 10.5px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                x: 0px;
+                                y: plot.height * 0.6667 - 7px;
+                                width: parent.width;
+                                height: 14px;
+                                text: "50°C";
+                                color: Theme.text-on-dark-muted;
+                                font-family: Theme.font-mono;
+                                font-size: 10.5px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                x: 0px;
+                                y: plot.height * 1.0 - 7px;
+                                width: parent.width;
+                                height: 14px;
+                                text: "25°C";
+                                color: Theme.text-on-dark-muted;
+                                font-family: Theme.font-mono;
+                                font-size: 10.5px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 0px;
+
+                            plot := Rectangle {
+                                vertical-stretch: 1;
+                                background: transparent;
+                                clip: true;
+
+                                for frac in [0.0, 0.3333, 0.6667]: Rectangle {
+                                    x: 0px;
+                                    y: plot.height * frac;
+                                    width: plot.width;
+                                    height: 1px;
+                                    background: #1C1E24;
+                                }
+                                Rectangle {
+                                    x: 0px;
+                                    y: max(0px, plot.height - 1px);
+                                    width: plot.width;
+                                    height: 1px;
+                                    background: #1C1E24;
+                                }
+
+                                Image {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: plot.width;
+                                    height: plot.height;
+                                    source: root.hist-chart-img;
+                                    image-fit: fill;
+                                }
+
+                                // Dynamic-avoiding 85°C threshold label
+                                Text {
+                                    x: 4px;
+                                    y: (root.cpu-temp >= 83 && root.cpu-temp <= 91)
+                                        ? (plot.height * 0.20 + 4px)
+                                        : max(2px, plot.height * 0.20 - 16px);
+                                    width: 38px;
+                                    height: 14px;
+                                    text: "85°C";
+                                    color: #E8746A;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    font-weight: 600;
+                                    horizontal-alignment: left;
+                                    vertical-alignment: (root.cpu-temp >= 83 && root.cpu-temp <= 91)
+                                        ? top
+                                        : bottom;
+                                }
+
+                                // Endpoint dots aligned to HIST_RIGHT_X / HIST_W (1208.0 / 1240.0)
+                                if root.gpu-temp > 0: Rectangle {
+                                    x: plot.width * 0.9742 - 3px;
+                                    y: plot.height * Math.clamp(root.gpu-hist-last-y-frac, 0.0, 1.0) - 3px;
+                                    width: 6px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: #E29E4B;
+                                }
+                                if root.cpu-temp > 0: Rectangle {
+                                    x: plot.width * 0.9742 - 3px;
+                                    y: plot.height * Math.clamp(root.cpu-hist-last-y-frac, 0.0, 1.0) - 3px;
+                                    width: 6px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: #8CC8E2;
+                                }
+
+                                if root.cpu-hist-line == "" && root.gpu-hist-line == "" && root.cpu-temp <= 0: Text {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "Veri bekleniyor...";
+                                    color: Theme.text-on-dark-muted;
+                                    font-family: Theme.font-body;
+                                    font-size: 11px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            // Dynamic X-axis ticks
+                            Rectangle {
+                                height: 18px;
+                                vertical-stretch: 0;
+                                background: transparent;
+
+                                Text {
+                                    x: 0px;
+                                    y: 4px;
+                                    width: 64px;
+                                    text: root.chart-window-idx == 0 ? "-1 dk"
+                                        : (root.chart-window-idx == 1 ? "-5 dk"
+                                        : (root.chart-window-idx == 2 ? "-15 dk" : "-1 sa"));
+                                    color: Theme.text-on-dark-muted;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    horizontal-alignment: left;
+                                }
+                                Text {
+                                    x: (parent.width - 68px) / 2;
+                                    y: 4px;
+                                    width: 68px;
+                                    text: root.chart-window-idx == 0 ? "-30 sn"
+                                        : (root.chart-window-idx == 1 ? "-2.5 dk"
+                                        : (root.chart-window-idx == 2 ? "-7.5 dk" : "-30 dk"));
+                                    color: Theme.text-on-dark-muted;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    horizontal-alignment: center;
+                                }
+                                Text {
+                                    x: parent.width - 52px;
+                                    y: 4px;
+                                    width: 52px;
+                                    text: "Şimdi";
+                                    color: Theme.text-on-dark-secondary;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    horizontal-alignment: right;
+                                }
+                            }
+                        }
+                    }
+
+                    // Inline footer readout + Eğriler ↗ link
+                    HorizontalLayout {
+                        height: 18px;
+                        vertical-stretch: 0;
+                        alignment: space-between;
+                        spacing: 12px;
+
+                        HorizontalLayout {
+                            spacing: 14px;
+                            alignment: start;
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 6px;
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: #8CC8E2;
+                                    }
+                                }
+                                Text {
+                                    text: "CPU " + root.cpu-temp + "°C";
+                                    color: Theme.text-on-dark;
+                                    font-family: Theme.font-mono;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 6px;
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: #E29E4B;
+                                    }
+                                }
+                                Text {
+                                    text: "GPU " + root.gpu-temp + "°C";
+                                    color: Theme.text-on-dark;
+                                    font-family: Theme.font-mono;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 18px;
+                            background: transparent;
+
+                            HorizontalLayout {
+                                spacing: 4px;
+                                alignment: center;
+
+                                Text {
+                                    text: "Eğriler";
+                                    color: curves-ta.has-hover ? Theme.text-on-dark : Theme.text-on-dark-secondary;
+                                    font-family: Theme.font-body;
+                                    font-size: 11px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    IconArrowUpRight {
+                                        size: 12px;
+                                        tint: curves-ta.has-hover ? Theme.text-on-dark : Theme.text-on-dark-muted;
+                                    }
+                                }
+                            }
+
+                            curves-ta := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => { root.open-curves-tab(); }
+                            }
+                        }
+                    }
+                }
+
+                // Right: 2x2 Non-Redundant Live Instrument & Control Deck (452px)
+                VerticalLayout {
+                    width: 452px;
+                    horizontal-stretch: 0;
+                    spacing: 10px;
+
+                    // Row 1: Cooler Boost + Termal Sağlık
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 10px;
+
+                        // Row 1, Left: Cooler Boost Interactive Toggle Card
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            border-radius: 14px;
+                            border-width: 1px;
+                            border-color: root.cooler-boost
+                                ? #B84B43
+                                : (cb-ta.has-hover ? #363A44 : #24262D);
+                            background: root.cooler-boost
+                                ? #231717
+                                : (cb-ta.pressed ? #121316 : (cb-ta.has-hover ? #1E2025 : #16171A));
+
+                            animate background { duration: 110ms; easing: ease-out; }
+                            animate border-color { duration: 110ms; easing: ease-out; }
+
+                            VerticalLayout {
+                                padding-left: 14px;
+                                padding-right: 12px;
+                                padding-top: 11px;
+                                padding-bottom: 11px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    height: 18px;
+                                    alignment: space-between;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        IconSnowflake {
+                                            size: 16px;
+                                            tint: root.cooler-boost ? #F7D6D4 : #A4AAB6;
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 5px;
+                                        alignment: end;
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 5px;
+                                                height: 5px;
+                                                border-radius: 2.5px;
+                                                background: root.cooler-boost ? #E8746A : #646973;
+                                            }
+                                        }
+
+                                        Text {
+                                            text: root.cooler-boost ? "Açık" : "Kapalı";
+                                            color: root.cooler-boost ? #F7D6D4 : #8C93A2;
+                                            font-family: Theme.font-mono;
+                                            font-size: 10.5px;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    alignment: end;
+
+                                    Text {
+                                        text: "Cooler Boost";
+                                        color: root.cooler-boost ? #F7D6D4 : #F2F3F6;
+                                        font-family: Theme.font-body;
+                                        font-size: 12.5px;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        text: "Maksimum fan devri";
+                                        color: root.cooler-boost ? #D6ACA8 : #8C93A2;
+                                        font-family: Theme.font-body;
+                                        font-size: 11px;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+
+                            cb-ta := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => { root.toggle-cooler-boost(!root.cooler-boost); }
+                            }
+                        }
+
+                        // Row 1, Right: Termal Sağlık (AI Health Score) Card
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            border-radius: 14px;
+                            border-width: 1px;
+                            border-color: ai-ta.has-hover ? #363A44 : #24262D;
+                            background: ai-ta.pressed ? #121316 : (ai-ta.has-hover ? #1E2025 : #16171A);
+
+                            animate background { duration: 110ms; easing: ease-out; }
+                            animate border-color { duration: 110ms; easing: ease-out; }
+
+                            VerticalLayout {
+                                padding-left: 14px;
+                                padding-right: 12px;
+                                padding-top: 11px;
+                                padding-bottom: 11px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    height: 18px;
+                                    alignment: space-between;
+
+                                    HorizontalLayout {
+                                        spacing: 7px;
+                                        alignment: start;
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            IconPulse {
+                                                size: 16px;
+                                                tint: #A4AAB6;
+                                            }
+                                        }
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 6px;
+                                                height: 6px;
+                                                border-radius: 3px;
+                                                background: root.health-score >= 80
+                                                    ? #54C28A
+                                                    : (root.health-score >= 60 ? #E29E4B : #E8746A);
+                                            }
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        IconArrowUpRight {
+                                            size: 13px;
+                                            tint: ai-ta.has-hover ? #F2F3F6 : #8C93A2;
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 1px;
+                                    alignment: end;
+
+                                    HorizontalLayout {
+                                        spacing: 5px;
+                                        alignment: start;
+
+                                        Text {
+                                            text: "Termal Sağlık";
+                                            color: #8C93A2;
+                                            font-family: Theme.font-body;
+                                            font-size: 11px;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                        }
+
+                                        if root.is-recording: VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 5px;
+                                                height: 5px;
+                                                border-radius: 2.5px;
+                                                background: #E8746A;
+                                            }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 3px;
+                                        alignment: start;
+
+                                        Text {
+                                            text: root.health-score;
+                                            color: #F2F3F6;
+                                            font-family: Theme.font-mono;
+                                            font-size: 20px;
+                                            font-weight: 600;
+                                        }
+
+                                        VerticalLayout {
+                                            alignment: end;
+                                            padding-bottom: 3px;
+
+                                            Text {
+                                                text: "/100";
+                                                color: #8C93A2;
+                                                font-family: Theme.font-mono;
+                                                font-size: 10.5px;
+                                                font-weight: 500;
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.analysis-verdict;
+                                        color: #A4AAB6;
+                                        font-family: Theme.font-body;
+                                        font-size: 10.5px;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+
+                            ai-ta := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => { root.open-ai-tab(); }
+                            }
+                        }
+                    }
+
+                    // Row 2: Pil & Güç + Fan Kontrolü
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 10px;
+
+                        // Row 2, Left: Pil & Güç Live Battery Telemetry Card
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            border-radius: 14px;
+                            border-width: 1px;
+                            border-color: bat-ta.has-hover ? #363A44 : #24262D;
+                            background: bat-ta.pressed ? #121316 : (bat-ta.has-hover ? #1E2025 : #16171A);
+
+                            animate background { duration: 110ms; easing: ease-out; }
+                            animate border-color { duration: 110ms; easing: ease-out; }
+
+                            VerticalLayout {
+                                padding-left: 14px;
+                                padding-right: 12px;
+                                padding-top: 11px;
+                                padding-bottom: 11px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    height: 18px;
+                                    alignment: space-between;
+
+                                    HorizontalLayout {
+                                        spacing: 7px;
+                                        alignment: start;
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            IconBattery {
+                                                size: 16px;
+                                                tint: #A4AAB6;
+                                            }
+                                        }
+
+                                        Text {
+                                            text: root.battery-ac ? "AC" : "Pil";
+                                            color: #A4AAB6;
+                                            font-family: Theme.font-mono;
+                                            font-size: 10.5px;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        IconArrowUpRight {
+                                            size: 13px;
+                                            tint: bat-ta.has-hover ? #F2F3F6 : #8C93A2;
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 1px;
+                                    alignment: end;
+
+                                    Text {
+                                        text: "Pil & Güç";
+                                        color: #8C93A2;
+                                        font-family: Theme.font-body;
+                                        font-size: 11px;
+                                        font-weight: 500;
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        alignment: start;
+
+                                        Text {
+                                            text: "%" + root.battery-soc;
+                                            color: #F2F3F6;
+                                            font-family: Theme.font-mono;
+                                            font-size: 20px;
+                                            font-weight: 600;
+                                        }
+
+                                        VerticalLayout {
+                                            alignment: end;
+                                            padding-bottom: 3px;
+
+                                            Text {
+                                                text: root.battery-w;
+                                                color: #A4AAB6;
+                                                font-family: Theme.font-mono;
+                                                font-size: 10.5px;
+                                                font-weight: 500;
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: "Sağlık " + root.battery-health;
+                                        color: #8C93A2;
+                                        font-family: Theme.font-body;
+                                        font-size: 10.5px;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+
+                            bat-ta := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => { root.open-hardware-tab(); }
+                            }
+                        }
+
+                        // Row 2, Right: Fan Kontrolü (EC 0xF4 Quick Mode Selector)
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            border-radius: 14px;
+                            border-width: 1px;
+                            border-color: #24262D;
+                            background: #16171A;
+
+                            VerticalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                padding-top: 11px;
+                                padding-bottom: 12px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    height: 22px;
+                                    alignment: space-between;
+                                    spacing: 6px;
+
+                                    HorizontalLayout {
+                                        spacing: 7px;
+                                        alignment: start;
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            IconFan {
+                                                size: 15px;
+                                                tint: #A4AAB6;
+                                            }
+                                        }
+
+                                        Text {
+                                            text: "Fan Kontrolü";
+                                            color: #F2F3F6;
+                                            font-family: Theme.font-body;
+                                            font-size: 11.5px;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        width: 22px;
+                                        height: 22px;
+                                        border-radius: 11px;
+                                        background: fan-arrow-ta.has-hover ? #23252C : transparent;
+
+                                        animate background { duration: 100ms; easing: ease-out; }
+
+                                        IconArrowUpRight {
+                                            x: 4.5px;
+                                            y: 4.5px;
+                                            size: 13px;
+                                            tint: fan-arrow-ta.has-hover ? #F2F3F6 : #8C93A2;
+                                        }
+
+                                        fan-arrow-ta := TouchArea {
+                                            mouse-cursor: MouseCursor.pointer;
+                                            clicked => { root.open-curves-tab(); }
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    height: 32px;
+                                    border-radius: 10px;
+                                    border-width: 1px;
+                                    border-color: #22242B;
+                                    background: #101215;
+
+                                    HorizontalLayout {
+                                        padding: 3px;
+                                        spacing: 3px;
+
+                                        DarkFanSegItem {
+                                            label: "Oto";
+                                            active: !root.cooler-boost && root.active-fan-mode == 0;
+                                            clicked => { root.select-fan-mode(0); }
+                                        }
+
+                                        DarkFanSegItem {
+                                            label: "Sessiz";
+                                            active: !root.cooler-boost && root.active-fan-mode == 1;
+                                            clicked => { root.select-fan-mode(1); }
+                                        }
+
+                                        DarkFanSegItem {
+                                            label: "Eğri";
+                                            active: !root.cooler-boost && root.active-fan-mode == 2;
+                                            clicked => { root.select-fan-mode(2); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

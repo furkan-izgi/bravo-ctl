@@ -1,0 +1,278 @@
+import "../assets/fonts/IBMPlexSans-Regular.ttf";
+import "../assets/fonts/IBMPlexSans-Medium.ttf";
+import "../assets/fonts/IBMPlexSans-SemiBold.ttf";
+import "../assets/fonts/IBMPlexSans-Bold.ttf";
+import "../assets/fonts/JetBrainsMono-Medium.ttf";
+import "../assets/fonts/JetBrainsMono-SemiBold.ttf";
+import "../assets/fonts/JetBrainsMono-Bold.ttf";
+
+export struct CustomProfileItem {
+    id: string,
+    name: string,
+    subtitle: string,
+    active: bool,
+}
+
+export struct CurvePointItem {
+    index: int,
+    temp: int,
+    speed: int,
+    x-frac: float,
+    y-frac: float,
+    is-hw-pt7: bool,
+}
+
+export struct AuditLogRow {
+    time: string,
+    backend: string,
+    reg: string,
+    delta: string,
+    status: string,
+    note: string,
+}
+
+export struct HexByteCell {
+    value: string,
+    kind: int,
+}
+
+export struct HexRow {
+    addr: string,
+    cells: [HexByteCell],
+    ascii: string,
+}
+
+export struct AiActionRow {
+    time: string,
+    tool: string,
+    summary: string,
+    status: string,
+    reversible: bool,
+}
+
+export struct TelemetrySessionRow {
+    id: string,
+    label: string,
+    meta: string,
+    samples: int,
+    active: bool,
+}
+
+export struct AnalysisFindingRow {
+    severity: string, // "info" | "warn" | "critical"
+    title: string,
+    detail: string,
+    recommendation: string,
+}
+
+export global Theme {
+    // Editorial Pearl light surfaces
+    out property <color> bg-canvas: #F3F2EE;
+    out property <color> bg-sidebar: #F3F2EE;
+    out property <color> bg-card: #FFFFFF;
+    out property <color> bg-card-top: #FFFFFF;
+    out property <color> bg-card-bot: #FFFFFF;
+    out property <color> bg-subcard: #F8F7F4;
+    out property <color> bg-subcard-top: #F8F7F4;
+    out property <color> bg-subcard-bot: #F8F7F4;
+    out property <color> bg-tile: #F3F2EE;
+    out property <color> bg-cap: #ECEBE6;
+    out property <color> bg-hover: #EAE9E4;
+    out property <color> bg-track: #E4E3DD;
+
+    // Deep Obsidian deck surfaces
+    out property <color> bg-dark: #0D0E10;
+    out property <color> bg-dark-card: #16171A;
+    out property <color> bg-dark-hover: #1E2025;
+    out property <color> bg-dark-active: #23252C;
+    out property <color> bg-well: #101215;
+    out property <color> border-dark: #25272E;
+    out property <color> border-dark-strong: #6A6F7B;
+
+    // Borders
+    out property <color> border-sidebar: #E2E1DC;
+    out property <color> border-card: #E6E5DF;
+    out property <color> border-card-top: #E6E5DF;
+    out property <color> border-subcard: #E9E8E3;
+    out property <color> border-strong: #C9C8C1;
+    out property <color> border-subtle: #EAE9E4;
+    out property <color> border-muted: #EEEDE8;
+    out property <color> border-well-top: #22242B;
+    out property <color> border-well-bot: #22242B;
+
+    // Mode Accents
+    out property <color> accent-silent: #5B81A8;
+    out property <color> accent-balanced: #2D87AD;
+    out property <color> accent-perf: #B86E1A;
+    out property <color> accent-custom: #4E5158;
+    out property <color> accent-eco: #267D52;
+
+    // Telemetry & Hardware Accents
+    out property <color> accent-citron: #DCEB42;
+
+    out property <color> accent-cpu: #1E7096;
+    out property <color> accent-cpu-dark: #7AC2DE;
+    out property <color> accent-cpu-soft: #EEF6FA;
+    out property <color> accent-cpu-border: #B6D7E5;
+
+    out property <color> accent-gpu: #9E5A0E;
+    out property <color> accent-gpu-dark: #E29E4B;
+    out property <color> accent-gpu-soft: #FDF5EB;
+    out property <color> accent-gpu-border: #E8CAA3;
+
+    out property <color> accent-crimson: #B43228;
+    out property <color> accent-crimson-dark: #E8746A;
+    out property <color> accent-crimson-hover: #A93229;
+    out property <color> accent-crimson-soft: #FDF0EF;
+    out property <color> accent-crimson-border: #E9BBB7;
+
+    out property <color> accent-ok: #206F47;
+    out property <color> accent-ok-dark: #54C28A;
+    out property <color> accent-ok-soft: #EDF7F2;
+    out property <color> accent-ok-border: #B5D9C7;
+
+    out property <color> accent-battery: #B5C452;
+    out property <color> accent-battery-soft: #232714;
+    out property <color> accent-battery-border: #555E26;
+
+    out property <color> accent-control: #141518;
+    out property <color> accent-control-soft: #EFECE6;
+    out property <color> accent-control-border: #D2D0CA;
+
+    out property <color> accent-forbidden: #E8746A;
+    out property <color> accent-forbidden-soft: #281515;
+
+    // Ink & Text (WCAG AA >= 4.5:1 calibrated)
+    out property <color> ink-primary: #111214;
+    out property <color> text-primary: #141518;
+    out property <color> text-secondary: #4E5158;
+    out property <color> text-muted: #5B5F67;
+    out property <color> text-dim: #62666E;
+    out property <color> text-on-dark: #F2F3F6;
+    out property <color> text-on-dark-secondary: #A4AAB6;
+    out property <color> text-on-dark-muted: #8C93A2;
+
+    // Embedded Typography (exact nameID 16 family names)
+    out property <string> font-display: "IBM Plex Sans";
+    out property <string> font-body: "IBM Plex Sans";
+    out property <string> font-mono: "JetBrains Mono";
+
+    // Machined Radii
+    out property <length> radius-card: 10px;
+    out property <length> radius-subcard: 7px;
+    out property <length> radius-control: 6px;
+    out property <length> radius-pill: 4px;
+
+    // Helper functions for telemetry & register coloring
+    public pure function thermal-color(temp: int, fallback: color) -> color {
+        if (temp >= 90) {
+            return accent-crimson;
+        }
+        return fallback;
+    }
+
+    public pure function hex-fg(kind: int, val: string) -> color {
+        if (kind == 1) { return accent-cpu-dark; }
+        if (kind == 2) { return accent-gpu-dark; }
+        if (kind == 3) { return #D0D5DF; }
+        if (kind == 4) { return accent-ok-dark; }
+        if (kind == 5) { return #C4CAD6; }
+        if (kind == 6) { return accent-battery; }
+        if (kind == 7) { return accent-forbidden; }
+        if (val == "00") { return #727988; }
+        return #A6ADB9;
+    }
+
+    public pure function hex-bg(kind: int) -> color {
+        if (kind == 1) { return #13232B; }
+        if (kind == 2) { return #281D11; }
+        if (kind == 3) { return #1F2127; }
+        if (kind == 4) { return #11241B; }
+        if (kind == 5) { return #1A1C22; }
+        if (kind == 6) { return accent-battery-soft; }
+        if (kind == 7) { return #2A1515; }
+        return transparent;
+    }
+
+    public pure function hex-border(kind: int) -> color {
+        if (kind == 3) { return #3C404B; }
+        if (kind == 6) { return accent-battery-border; }
+        if (kind == 7) { return #632D2A; }
+        return transparent;
+    }
+
+    // Light-card audit log status badges (Tab 4 Diagnostics)
+    public pure function audit-fg(status: string) -> color {
+        if (status == "HATA" || status == "ERR" || status == "ERROR" || status == "BLOCKED" || status == "ENGEL") {
+            return #B83228;
+        }
+        if (status == "DRY-RUN" || status == "WARN" || status == "UYARI" || status == "FALLBACK") {
+            return #9A5D12;
+        }
+        return accent-ok;
+    }
+
+    public pure function audit-bg(status: string) -> color {
+        if (status == "HATA" || status == "ERR" || status == "ERROR" || status == "BLOCKED" || status == "ENGEL") {
+            return accent-crimson-soft;
+        }
+        if (status == "DRY-RUN" || status == "WARN" || status == "UYARI" || status == "FALLBACK") {
+            return #FDF6EB;
+        }
+        return accent-ok-soft;
+    }
+
+    public pure function scenario-label(idx: int) -> string {
+        if (idx == 0) { return "Performans"; }
+        if (idx == 1) { return "Dengeli"; }
+        if (idx == 2) { return "Sessiz"; }
+        if (idx == 3) { return "Süper Pil"; }
+        return "Özel";
+    }
+
+    public pure function fan-mode-label(idx: int) -> string {
+        if (idx == 0) { return "Otomatik"; }
+        if (idx == 1) { return "Sessiz"; }
+        if (idx == 2) { return "Gelişmiş"; }
+        return "Cooler Boost";
+    }
+
+    public pure function severity-fg(sev: string) -> color {
+        if (sev == "critical") { return #B83228; }
+        if (sev == "warn") { return #9A5D12; }
+        return #1F6887;
+    }
+
+    public pure function severity-dot(sev: string) -> color {
+        if (sev == "critical") { return accent-crimson; }
+        if (sev == "warn") { return accent-perf; }
+        return accent-cpu;
+    }
+
+    public pure function severity-bg(sev: string) -> color {
+        if (sev == "critical") { return accent-crimson-soft; }
+        if (sev == "warn") { return #FDF6EB; }
+        return accent-cpu-soft;
+    }
+
+    // Obsidian-deck AI action status badges (Tab 3 Telemetry & AI)
+    public pure function ai-status-fg(status: string) -> color {
+        if (status == "HATA" || status == "BLOCKED" || status == "ENGEL" || status == "REDDEDİLDİ") {
+            return #E8746A;
+        }
+        if (status == "DRY-RUN" || status == "SIM") {
+            return #E29E4B;
+        }
+        return #54C28A;
+    }
+
+    public pure function ai-status-bg(status: string) -> color {
+        if (status == "HATA" || status == "BLOCKED" || status == "ENGEL" || status == "REDDEDİLDİ") {
+            return #2A1515;
+        }
+        if (status == "DRY-RUN" || status == "SIM") {
+            return #281D11;
+        }
+        return #11241B;
+    }
+}

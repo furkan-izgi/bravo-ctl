@@ -1,0 +1,699 @@
+import {
+    Theme,
+    CustomProfileItem,
+    CurvePointItem,
+    AuditLogRow,
+    HexByteCell,
+    HexRow,
+    AiActionRow,
+    TelemetrySessionRow,
+    AnalysisFindingRow,
+} from "theme.slint";
+import {
+    IconRefresh,
+    IconClose,
+    IconCopy,
+    IconCheck,
+} from "icons.slint";
+import { TopNavPill } from "bento_controls.slint";
+import { OverviewView } from "overview_view.slint";
+import { CurvesView } from "curves_view.slint";
+import { HardwareView } from "hardware_view.slint";
+import { AiView } from "ai_view.slint";
+import { DiagnosticsView } from "diagnostics_view.slint";
+
+export {
+    CustomProfileItem,
+    CurvePointItem,
+    AuditLogRow,
+    HexByteCell,
+    HexRow,
+    AiActionRow,
+    TelemetrySessionRow,
+    AnalysisFindingRow,
+} from "theme.slint";
+
+export component AppWindow inherits Window {
+    title: "BravoCtl";
+    preferred-width: 1240px;
+    preferred-height: 720px;
+    min-width: 1080px;
+    min-height: 680px;
+    background: Theme.bg-canvas;
+    icon: @image-url("../assets/icon_64.png");
+    default-font-family: Theme.font-body;
+
+    // Navigation & status
+    in-out property <int> active-tab: 0;
+    in-out property <string> status-banner: "";
+    in-out property <bool> status-is-error: false;
+    in-out property <bool> status-is-warning: false;
+    in-out property <bool> status-visible: false;
+    in-out property <bool> status-copied: false;
+    in-out property <string> backend-label: "Yükleniyor";
+    in-out property <string> ec-fw-version: "-";
+    in-out property <bool> ec-verified: false;
+    in-out property <bool> mmio-available: false;
+    in-out property <string> safety-summary: "";
+    in-out property <bool> driver-standalone: false;
+    in-out property <string> driver-status-label: "WINIO · Kontrol";
+    in-out property <string> wmi-mof-status: "-";
+
+    // Generated hardware & atmospheric art assets
+    in-out property <image> dual-fan-img;
+    in-out property <image> ambient-bg-img;
+
+    // Scenario & fan mode
+    in-out property <int> active-scenario: 1;
+    in-out property <int> active-fan-mode: 0;
+    in-out property <bool> cooler-boost: false;
+    in-out property <string> shift-hex: "0x00";
+    in-out property <string> fan-mode-hex: "0x00";
+    in-out property <[CustomProfileItem]> custom-profiles;
+    in-out property <string> active-profile-id: "";
+
+    // Live telemetry
+    in-out property <int> cpu-temp: 0;
+    in-out property <int> cpu-duty: 0;
+    in-out property <int> cpu-rpm: 0;
+    in-out property <int> cpu-peak-temp: 0;
+    in-out property <int> cpu-peak-rpm: 0;
+    in-out property <int> gpu-temp: 0;
+    in-out property <int> gpu-duty: 0;
+    in-out property <int> gpu-rpm: 0;
+    in-out property <int> gpu-peak-temp: 0;
+    in-out property <int> gpu-peak-rpm: 0;
+    in-out property <string> cpu-temp-history-path: "";
+    in-out property <string> gpu-temp-history-path: "";
+    in-out property <string> cpu-wide-history-path: "";
+    in-out property <string> gpu-wide-history-path: "";
+    in-out property <string> mini-cpu-line: "";
+    in-out property <string> mini-gpu-line: "";
+    in-out property <float> mini-cpu-dot-x: 0.0;
+    in-out property <float> mini-cpu-dot-y: 0.0;
+    in-out property <float> mini-gpu-dot-x: 0.0;
+    in-out property <float> mini-gpu-dot-y: 0.0;
+
+    // Bento live history chart raster + fallback paths & trend metrics
+    in-out property <image> hist-chart-img;
+    in-out property <string> cpu-hist-line: "";
+    in-out property <string> cpu-hist-fill: "";
+    in-out property <float> cpu-hist-last-y-frac: 0.5;
+    in-out property <string> gpu-hist-line: "";
+    in-out property <string> gpu-hist-fill: "";
+    in-out property <float> gpu-hist-last-y-frac: 0.5;
+    in-out property <int> chart-window-idx: 0;
+    in-out property <string> chart-summary-text: "";
+    in-out property <int> cpu-trend-delta: 0;
+    in-out property <int> gpu-trend-delta: 0;
+
+    // Fan curve editor state
+    in-out property <int> curve-target: 0;
+    in-out property <int> selected-point: 6;
+    in-out property <bool> monotonic-lock: true;
+    in-out property <bool> unlock-temps: false;
+    in-out property <bool> curve-dirty: false;
+    in-out property <[CurvePointItem]> cpu-curve-points;
+    in-out property <[CurvePointItem]> gpu-curve-points;
+    in-out property <string> cpu-curve-line: "";
+    in-out property <string> cpu-curve-fill: "";
+    in-out property <string> gpu-curve-line: "";
+    in-out property <string> gpu-curve-fill: "";
+    in-out property <float> live-cpu-x-frac: 0.0;
+    in-out property <float> live-cpu-y-frac: 0.0;
+    in-out property <float> live-gpu-x-frac: 0.0;
+    in-out property <float> live-gpu-y-frac: 0.0;
+    in-out property <string> profile-name-draft: "";
+
+    // Hardware & battery state
+    in-out property <int> battery-limit: 100;
+    in-out property <bool> battery-limit-available: true;
+    in-out property <int> battery-soc: 0;
+    in-out property <int> battery-mv: 0;
+    in-out property <int> battery-ma: 0;
+    in-out property <string> battery-w: "0.0 W";
+    in-out property <string> battery-mah: "-";
+    in-out property <string> battery-health: "-";
+    in-out property <string> battery-temp: "-";
+    in-out property <bool> battery-ac: false;
+    in-out property <string> battery-state-text: "-";
+    in-out property <bool> low-latency: false;
+    in-out property <string> low-latency-status: "";
+    in-out property <int> kb-backlight: 0;
+    in-out property <bool> win-fn-swapped: false;
+    in-out property <bool> win-fn-available: true;
+    in-out property <bool> webcam-enabled: true;
+    in-out property <bool> webcam-supported: true;
+    in-out property <bool> panel-od-enabled: false;
+    in-out property <int> brightness-pct: 100;
+    in-out property <bool> brightness-available: true;
+
+    // System preferences
+    in-out property <bool> restore-on-resume: true;
+    in-out property <bool> hotkeys-enabled: true;
+    in-out property <bool> start-in-tray: false;
+    in-out property <bool> restore-idle-on-exit: true;
+    in-out property <bool> autostart-enabled: false;
+    in-out property <bool> osd-enabled: true;
+    in-out property <bool> fan-animation-enabled: true;
+
+    // AI & telemetry recording state
+    in-out property <bool> ai-allow-writes: true;
+    in-out property <bool> mcp-connected: false;
+    in-out property <int> ring-sample-count: 0;
+    in-out property <int> ring-capacity: 3600;
+    in-out property <bool> is-recording: false;
+    in-out property <string> recording-label: "";
+    in-out property <string> recording-elapsed-text: "";
+    in-out property <int> recording-samples: 0;
+    in-out property <int> recording-duration-idx: 1;
+    in-out property <int> health-score: 100;
+    in-out property <string> analysis-verdict: "Veri toplanıyor...";
+    in-out property <string> analysis-cpu-stat: "-";
+    in-out property <string> analysis-gpu-stat: "-";
+    in-out property <string> analysis-power-stat: "-";
+    in-out property <string> analysis-hunting-stat: "-";
+    in-out property <[AnalysisFindingRow]> analysis-findings;
+    in-out property <[TelemetrySessionRow]> telemetry-sessions;
+    in-out property <[AiActionRow]> ai-action-rows;
+    in-out property <bool> can-rollback-ai: false;
+    in-out property <string> rollback-summary: "";
+    in-out property <string> mcp-exe-command: "bravo-ctl.exe mcp";
+    in-out property <string> ipc-pipe-name: "\\\\.\\pipe\\BravoCtlRpc_v1";
+
+    // Diagnostics state
+    in-out property <[HexRow]> ec-hex-rows;
+    in-out property <[AuditLogRow]> audit-rows;
+    in-out property <bool> has-full-dump: false;
+
+    // Callbacks
+    callback select-scenario(int);
+    callback select-fan-mode(int);
+    callback toggle-cooler-boost(bool);
+    callback set-battery-limit(int);
+    callback toggle-low-latency(bool);
+    callback set-kb-backlight(int);
+    callback toggle-win-fn(bool);
+    callback toggle-webcam(bool);
+    callback toggle-panel-od(bool);
+    callback trigger-touchpad-toggle();
+    callback set-brightness(int);
+    callback update-curve-point(int, int, int, int);
+    callback apply-curves();
+    callback revert-curves();
+    callback reset-factory-curves();
+    callback apply-custom-profile(string);
+    callback save-custom-profile(string);
+    callback delete-custom-profile(string);
+    callback toggle-restore-on-resume(bool);
+    callback toggle-hotkeys(bool);
+    callback toggle-start-in-tray(bool);
+    callback toggle-restore-idle-on-exit(bool);
+    callback toggle-autostart(bool);
+    callback select-chart-window(int);
+    callback preview-osd();
+    callback toggle-osd-enabled(bool);
+    callback toggle-ai-allow-writes(bool);
+    callback toggle-fan-animation(bool);
+    callback start-recording(int);
+    callback stop-recording();
+    callback refresh-analysis();
+    callback rollback-ai-change();
+    callback copy-mcp-config();
+    callback install-antigravity-mcp();
+    callback copy-status-message();
+    callback dismiss-status-message();
+    callback refresh-now();
+
+    if root.active-tab == 0: Image {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: max(0px, parent.height - 242px);
+        source: root.ambient-bg-img;
+        image-fit: fill;
+    }
+
+    VerticalLayout {
+        spacing: 0px;
+
+        // Top Editorial Bar (60px)
+        Rectangle {
+            height: 60px;
+            vertical-stretch: 0;
+            background: transparent;
+
+            HorizontalLayout {
+                padding-left: 28px;
+                padding-right: 28px;
+                spacing: 16px;
+                alignment: space-between;
+
+                // Left brand & refresh cluster
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+
+                    Text {
+                        text: "BravoCtl";
+                        color: Theme.ink-primary;
+                        font-family: Theme.font-display;
+                        font-size: 15.5px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+
+                        Rectangle {
+                            width: 26px;
+                            height: 26px;
+                            border-radius: 13px;
+                            border-width: 1px;
+                            border-color: #14151822;
+                            background: ref-ta.has-hover ? #FFFFFFB8 : #FFFFFF52;
+
+                            animate background { duration: 110ms; easing: ease-out; }
+
+                            IconRefresh {
+                                x: 6.5px;
+                                y: 6.5px;
+                                size: 13px;
+                                tint: ref-ta.has-hover ? Theme.ink-primary : Theme.text-secondary;
+                            }
+
+                            ref-ta := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => { root.refresh-now(); }
+                            }
+                        }
+                    }
+                }
+
+                // Right top-pill navigation cluster
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    VerticalLayout {
+                        alignment: center;
+                        TopNavPill {
+                            label: "Genel Bakış";
+                            fixed-w: 104px;
+                            active: root.active-tab == 0;
+                            clicked => { root.active-tab = 0; }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        TopNavPill {
+                            label: "Fan Eğrileri";
+                            fixed-w: 98px;
+                            active: root.active-tab == 1;
+                            clicked => { root.active-tab = 1; }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        TopNavPill {
+                            label: "Donanım";
+                            fixed-w: 84px;
+                            active: root.active-tab == 2;
+                            clicked => { root.active-tab = 2; }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        TopNavPill {
+                            label: "Telemetri & AI";
+                            fixed-w: 120px;
+                            active: root.active-tab == 3;
+                            show-dot: root.is-recording;
+                            dot-color: Theme.accent-crimson;
+                            clicked => { root.active-tab = 3; }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        TopNavPill {
+                            label: "Tanılama";
+                            fixed-w: 84px;
+                            active: root.active-tab == 4;
+                            clicked => { root.active-tab = 4; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Active View Stage
+        Rectangle {
+            vertical-stretch: 1;
+            background: transparent;
+
+            if root.active-tab == 0: OverviewView {
+                width: parent.width;
+                height: parent.height;
+                dual-fan-img: root.dual-fan-img;
+                hist-chart-img: root.hist-chart-img;
+                active-scenario: root.active-scenario;
+                active-fan-mode: root.active-fan-mode;
+                cooler-boost: root.cooler-boost;
+                cpu-temp: root.cpu-temp;
+                cpu-duty: root.cpu-duty;
+                cpu-rpm: root.cpu-rpm;
+                gpu-temp: root.gpu-temp;
+                gpu-duty: root.gpu-duty;
+                gpu-rpm: root.gpu-rpm;
+                cpu-hist-line: root.cpu-hist-line;
+                cpu-hist-fill: root.cpu-hist-fill;
+                cpu-hist-last-y-frac: root.cpu-hist-last-y-frac;
+                gpu-hist-line: root.gpu-hist-line;
+                gpu-hist-fill: root.gpu-hist-fill;
+                gpu-hist-last-y-frac: root.gpu-hist-last-y-frac;
+                chart-window-idx: root.chart-window-idx;
+                chart-summary-text: root.chart-summary-text;
+                battery-limit: root.battery-limit;
+                battery-limit-available: root.battery-limit-available;
+                battery-soc: root.battery-soc;
+                battery-ac: root.battery-ac;
+                battery-w: root.battery-w;
+                battery-health: root.battery-health;
+                health-score: root.health-score;
+                analysis-verdict: root.analysis-verdict;
+                is-recording: root.is-recording;
+                low-latency: root.low-latency;
+                kb-backlight: root.kb-backlight;
+                webcam-enabled: root.webcam-enabled;
+                webcam-supported: root.webcam-supported;
+                select-scenario(s) => { root.select-scenario(s); }
+                select-fan-mode(m) => { root.select-fan-mode(m); }
+                toggle-cooler-boost(on) => { root.toggle-cooler-boost(on); }
+                open-curves-tab => { root.active-tab = 1; }
+                open-hardware-tab => { root.active-tab = 2; }
+                open-ai-tab => { root.active-tab = 3; }
+                select-chart-window(idx) => { root.select-chart-window(idx); }
+                set-battery-limit(lim) => { root.set-battery-limit(lim); }
+                toggle-low-latency(on) => { root.toggle-low-latency(on); }
+                set-kb-backlight(lvl) => { root.set-kb-backlight(lvl); }
+                toggle-webcam(on) => { root.toggle-webcam(on); }
+            }
+
+            if root.active-tab == 1: CurvesView {
+                width: parent.width;
+                height: parent.height;
+                curve-target <=> root.curve-target;
+                selected-point <=> root.selected-point;
+                monotonic-lock <=> root.monotonic-lock;
+                unlock-temps <=> root.unlock-temps;
+                curve-dirty: root.curve-dirty;
+                active-scenario: root.active-scenario;
+                active-fan-mode: root.active-fan-mode;
+                cooler-boost: root.cooler-boost;
+                mmio-available: root.mmio-available;
+                cpu-curve-points: root.cpu-curve-points;
+                gpu-curve-points: root.gpu-curve-points;
+                live-cpu-x-frac: root.live-cpu-x-frac;
+                live-cpu-y-frac: root.live-cpu-y-frac;
+                live-gpu-x-frac: root.live-gpu-x-frac;
+                live-gpu-y-frac: root.live-gpu-y-frac;
+                cpu-temp: root.cpu-temp;
+                cpu-duty: root.cpu-duty;
+                cpu-rpm: root.cpu-rpm;
+                gpu-temp: root.gpu-temp;
+                gpu-duty: root.gpu-duty;
+                gpu-rpm: root.gpu-rpm;
+                profile-name-draft <=> root.profile-name-draft;
+                custom-profiles: root.custom-profiles;
+                active-profile-id: root.active-profile-id;
+                select-fan-mode(m) => { root.select-fan-mode(m); }
+                toggle-cooler-boost(on) => { root.toggle-cooler-boost(on); }
+                update-curve-point(tgt, idx, t, s) => { root.update-curve-point(tgt, idx, t, s); }
+                apply-curves => { root.apply-curves(); }
+                revert-curves => { root.revert-curves(); }
+                reset-factory-curves => { root.reset-factory-curves(); }
+                save-custom-profile(name) => { root.save-custom-profile(name); }
+                apply-custom-profile(id) => { root.apply-custom-profile(id); }
+                delete-custom-profile(id) => { root.delete-custom-profile(id); }
+            }
+
+            if root.active-tab == 2: HardwareView {
+                width: parent.width;
+                height: parent.height;
+                battery-limit: root.battery-limit;
+                battery-limit-available: root.battery-limit-available;
+                battery-soc: root.battery-soc;
+                battery-mv: root.battery-mv;
+                battery-ma: root.battery-ma;
+                battery-w: root.battery-w;
+                battery-mah: root.battery-mah;
+                battery-health: root.battery-health;
+                battery-temp: root.battery-temp;
+                battery-ac: root.battery-ac;
+                battery-state-text: root.battery-state-text;
+                low-latency: root.low-latency;
+                low-latency-status: root.low-latency-status;
+                kb-backlight: root.kb-backlight;
+                win-fn-swapped: root.win-fn-swapped;
+                win-fn-available: root.win-fn-available;
+                webcam-enabled: root.webcam-enabled;
+                webcam-supported: root.webcam-supported;
+                panel-od-enabled: root.panel-od-enabled;
+                brightness-pct: root.brightness-pct;
+                brightness-available: root.brightness-available;
+                restore-on-resume: root.restore-on-resume;
+                hotkeys-enabled: root.hotkeys-enabled;
+                start-in-tray: root.start-in-tray;
+                restore-idle-on-exit: root.restore-idle-on-exit;
+                autostart-enabled: root.autostart-enabled;
+                osd-enabled: root.osd-enabled;
+                fan-animation-enabled: root.fan-animation-enabled;
+                custom-profiles: root.custom-profiles;
+                active-profile-id: root.active-profile-id;
+                set-battery-limit(lim) => { root.set-battery-limit(lim); }
+                toggle-low-latency(on) => { root.toggle-low-latency(on); }
+                set-kb-backlight(lvl) => { root.set-kb-backlight(lvl); }
+                toggle-win-fn(on) => { root.toggle-win-fn(on); }
+                toggle-webcam(on) => { root.toggle-webcam(on); }
+                toggle-panel-od(on) => { root.toggle-panel-od(on); }
+                trigger-touchpad-toggle => { root.trigger-touchpad-toggle(); }
+                set-brightness(pct) => { root.set-brightness(pct); }
+                toggle-restore-on-resume(on) => { root.toggle-restore-on-resume(on); }
+                toggle-hotkeys(on) => { root.toggle-hotkeys(on); }
+                toggle-start-in-tray(on) => { root.toggle-start-in-tray(on); }
+                toggle-restore-idle-on-exit(on) => { root.toggle-restore-idle-on-exit(on); }
+                toggle-autostart(on) => { root.toggle-autostart(on); }
+                toggle-osd-enabled(on) => { root.toggle-osd-enabled(on); }
+                toggle-fan-animation(on) => { root.toggle-fan-animation(on); }
+                preview-osd => { root.preview-osd(); }
+                apply-custom-profile(id) => { root.apply-custom-profile(id); }
+                delete-custom-profile(id) => { root.delete-custom-profile(id); }
+            }
+
+            if root.active-tab == 3: AiView {
+                width: parent.width;
+                height: parent.height;
+                ai-allow-writes: root.ai-allow-writes;
+                mcp-connected: root.mcp-connected;
+                ipc-pipe-name: root.ipc-pipe-name;
+                ring-sample-count: root.ring-sample-count;
+                ring-capacity: root.ring-capacity;
+                is-recording: root.is-recording;
+                recording-label: root.recording-label;
+                recording-elapsed-text: root.recording-elapsed-text;
+                recording-samples: root.recording-samples;
+                recording-duration-idx: root.recording-duration-idx;
+                health-score: root.health-score;
+                analysis-verdict: root.analysis-verdict;
+                analysis-cpu-stat: root.analysis-cpu-stat;
+                analysis-gpu-stat: root.analysis-gpu-stat;
+                analysis-power-stat: root.analysis-power-stat;
+                analysis-hunting-stat: root.analysis-hunting-stat;
+                analysis-findings: root.analysis-findings;
+                telemetry-sessions: root.telemetry-sessions;
+                ai-action-rows: root.ai-action-rows;
+                can-rollback-ai: root.can-rollback-ai;
+                rollback-summary: root.rollback-summary;
+                mcp-exe-command: root.mcp-exe-command;
+                toggle-ai-allow-writes(on) => { root.toggle-ai-allow-writes(on); }
+                start-recording(idx) => { root.start-recording(idx); }
+                stop-recording => { root.stop-recording(); }
+                refresh-analysis => { root.refresh-analysis(); }
+                rollback-ai-change => { root.rollback-ai-change(); }
+                copy-mcp-config => { root.copy-mcp-config(); }
+                install-antigravity-mcp => { root.install-antigravity-mcp(); }
+            }
+
+            if root.active-tab == 4: DiagnosticsView {
+                width: parent.width;
+                height: parent.height;
+                ec-fw-version: root.ec-fw-version;
+                ec-verified: root.ec-verified;
+                backend-label: root.backend-label;
+                safety-summary: root.safety-summary;
+                driver-standalone: root.driver-standalone;
+                driver-status-label: root.driver-status-label;
+                wmi-mof-status: root.wmi-mof-status;
+                has-full-dump: root.has-full-dump;
+                ec-hex-rows: root.ec-hex-rows;
+                audit-rows: root.audit-rows;
+                cpu-temp: root.cpu-temp;
+                cpu-duty: root.cpu-duty;
+                cpu-rpm: root.cpu-rpm;
+                gpu-temp: root.gpu-temp;
+                gpu-duty: root.gpu-duty;
+                gpu-rpm: root.gpu-rpm;
+                cooler-boost: root.cooler-boost;
+                shift-hex: root.shift-hex;
+                fan-mode-hex: root.fan-mode-hex;
+                active-scenario: root.active-scenario;
+                active-fan-mode: root.active-fan-mode;
+                battery-limit: root.battery-limit;
+                kb-backlight: root.kb-backlight;
+                win-fn-swapped: root.win-fn-swapped;
+                webcam-enabled: root.webcam-enabled;
+                panel-od-enabled: root.panel-od-enabled;
+                refresh-now => { root.refresh-now(); }
+            }
+        }
+    }
+
+    // Floating bottom-center frosted obsidian toast overlay (timers driven by Rust)
+    Rectangle {
+        visible: self.opacity > 0.01 && root.status-banner != "";
+        opacity: root.status-visible ? 1.0 : 0.0;
+        width: min(620px, parent.width - 56px);
+        height: max(46px, toast-layout.preferred-height);
+        x: (parent.width - self.width) / 2;
+        y: root.status-visible
+            ? (parent.height - self.height - 18px)
+            : (parent.height - self.height - 4px);
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: root.status-is-error
+            ? #E8746A66
+            : (root.status-is-warning ? #E29E4B66 : #FFFFFF2A);
+        background: #16171AF2;
+
+        animate opacity { duration: 160ms; easing: ease-out; }
+        animate y { duration: 180ms; easing: ease-out; }
+
+        TouchArea {}
+
+        toast-layout := HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 10px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 10px;
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+
+                Rectangle {
+                    width: 7.5px;
+                    height: 7.5px;
+                    border-radius: 3.75px;
+                    background: root.status-is-error
+                        ? #E8746A
+                        : (root.status-is-warning ? #E29E4B : #54C28A);
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: root.status-banner;
+                color: #F2F3F6;
+                font-family: Theme.font-body;
+                font-size: 12px;
+                font-weight: 500;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+
+                Rectangle {
+                    height: 26px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: root.status-copied ? #54C28A66 : #FFFFFF22;
+                    background: root.status-copied
+                        ? #54C28A22
+                        : (copy-ta.has-hover ? #FFFFFF24 : #FFFFFF12);
+
+                    animate background { duration: 110ms; easing: ease-out; }
+                    animate border-color { duration: 110ms; easing: ease-out; }
+
+                    HorizontalLayout {
+                        padding-left: 9px;
+                        padding-right: 9px;
+                        spacing: 5px;
+                        alignment: center;
+
+                        VerticalLayout {
+                            alignment: center;
+                            if !root.status-copied: IconCopy {
+                                size: 12px;
+                                tint: #E4E7EE;
+                            }
+                            if root.status-copied: IconCheck {
+                                size: 12px;
+                                tint: #7AE0AC;
+                            }
+                        }
+
+                        Text {
+                            text: root.status-copied ? "Kopyalandı" : "Kopyala";
+                            color: root.status-copied ? #7AE0AC : #E4E7EE;
+                            font-family: Theme.font-body;
+                            font-size: 11px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    copy-ta := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { root.copy-status-message(); }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+
+                Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 8px;
+                    background: toast-close-ta.has-hover ? #FFFFFF1F : transparent;
+
+                    animate background { duration: 110ms; easing: ease-out; }
+
+                    IconClose {
+                        x: 7px;
+                        y: 7px;
+                        size: 12px;
+                        tint: toast-close-ta.has-hover ? #FFFFFF : #B8BEC9;
+                    }
+
+                    toast-close-ta := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { root.dismiss-status-message(); }
+                    }
+                }
+            }
+        }
+    }
+}

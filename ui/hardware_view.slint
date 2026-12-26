@@ -1,0 +1,1226 @@
+import { Theme, CustomProfileItem } from "theme.slint";
+import {
+    BentoCard,
+    BentoToggle,
+    BentoButton,
+    BentoSlider,
+} from "bento_controls.slint";
+import {
+    IconBattery,
+    IconBolt,
+    IconCamera,
+    IconKeyboard,
+    IconTouchpad,
+    IconSun,
+    IconMonitor,
+    IconShield,
+    IconSwap,
+} from "icons.slint";
+
+component EditorialPillOption inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <length> item-height: 24px;
+    in property <length> font-sz: 10.5px;
+    callback clicked();
+
+    height: root.item-height;
+    horizontal-stretch: 1;
+    border-radius: root.item-height / 2;
+    background: root.active
+        ? #111214
+        : (ta.has-hover && root.enabled ? #ECEBE6 : transparent);
+    opacity: root.enabled ? 1.0 : 0.45;
+
+    animate background { duration: 110ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        alignment: center;
+
+        Text {
+            text: root.label;
+            color: root.active
+                ? #FFFFFF
+                : (ta.has-hover && root.enabled ? #141518 : #4E5158);
+            font-family: Theme.font-body;
+            font-size: root.font-sz;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component BatteryMetricColumn inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> unit: "";
+    in property <color> value-color: #141518;
+
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+    background: transparent;
+
+    VerticalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 3px;
+        alignment: center;
+
+        Text {
+            text: root.label;
+            color: #646870;
+            font-family: Theme.font-body;
+            font-size: 11px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            spacing: 3px;
+            alignment: center;
+
+            Text {
+                text: root.value;
+                color: root.value-color;
+                font-family: Theme.font-mono;
+                font-size: 14.5px;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.unit != "": Text {
+                text: root.unit;
+                color: #646870;
+                font-family: Theme.font-mono;
+                font-size: 10.5px;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component HardwareToggleRow inherits Rectangle {
+    in property <string> label;
+    in property <string> subtitle: "";
+    // 1 = bolt, 3 = cam, 4 = swap, 5 = monitor
+    in property <int> icon-kind: 1;
+    in property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    private property <color> icon-tint:
+        !root.enabled ? #A4A6AC : (root.checked || label-ta.has-hover ? #141518 : #4E5158);
+
+    vertical-stretch: 1;
+    min-width: 0px;
+    min-height: 44px;
+    border-radius: 8px;
+    background: label-ta.has-hover && root.enabled ? #F8F7F4 : transparent;
+    opacity: root.enabled ? 1.0 : 0.52;
+
+    animate background { duration: 110ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 10px;
+
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            background: transparent;
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+
+                VerticalLayout {
+                    alignment: center;
+                    width: 18px;
+                    horizontal-stretch: 0;
+
+                    if root.icon-kind == 1: IconBolt {
+                        size: 15px;
+                        tint: root.icon-tint;
+                    }
+                    if root.icon-kind == 3: IconCamera {
+                        size: 15px;
+                        tint: root.icon-tint;
+                    }
+                    if root.icon-kind == 4: IconSwap {
+                        size: 15px;
+                        tint: root.icon-tint;
+                    }
+                    if root.icon-kind == 5: IconMonitor {
+                        size: 15px;
+                        tint: root.icon-tint;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    alignment: center;
+                    spacing: 2px;
+
+                    Text {
+                        min-width: 0px;
+                        text: root.label;
+                        color: root.enabled ? #141518 : #646870;
+                        font-family: Theme.font-body;
+                        font-size: 12px;
+                        font-weight: 500;
+                        overflow: elide;
+                    }
+
+                    if root.subtitle != "": Text {
+                        min-width: 0px;
+                        text: root.subtitle;
+                        color: #646870;
+                        font-family: Theme.font-body;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            label-ta := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: root.enabled ? pointer : default;
+                clicked => {
+                    if (root.enabled) {
+                        root.toggled(!root.checked);
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            BentoToggle {
+                checked: root.checked;
+                enabled: root.enabled;
+                accent-color: #111214;
+                toggled(val) => { root.toggled(val); }
+            }
+        }
+    }
+}
+
+component SystemToggleRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint: "";
+    in property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    vertical-stretch: 1;
+    min-width: 0px;
+    min-height: 28px;
+    border-radius: 6px;
+    background: label-ta.has-hover && root.enabled ? #F8F7F4 : transparent;
+
+    animate background { duration: 110ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 10px;
+        alignment: space-between;
+
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            background: transparent;
+            clip: true;
+
+            HorizontalLayout {
+                min-width: 0px;
+                spacing: 6px;
+                alignment: start;
+
+                Text {
+                    min-width: 0px;
+                    text: root.label;
+                    color: root.enabled ? #141518 : #646870;
+                    font-family: Theme.font-body;
+                    font-size: 11.5px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                if root.hint != "": Text {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: root.hint;
+                    color: #646870;
+                    font-family: Theme.font-mono;
+                    font-size: 10.5px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            label-ta := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: root.enabled ? pointer : default;
+                clicked => {
+                    if (root.enabled) {
+                        root.toggled(!root.checked);
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            BentoToggle {
+                checked: root.checked;
+                enabled: root.enabled;
+                accent-color: #111214;
+                toggled(val) => { root.toggled(val); }
+            }
+        }
+    }
+}
+
+export component HardwareView inherits Rectangle {
+    in property <int> battery-limit: 100;
+    in property <bool> battery-limit-available: true;
+    in property <int> battery-soc: 0;
+    in property <int> battery-mv: 0;
+    in property <int> battery-ma: 0;
+    in property <string> battery-w: "0.0 W";
+    in property <string> battery-mah: "-";
+    in property <string> battery-health: "-";
+    in property <string> battery-temp: "-";
+    in property <bool> battery-ac: false;
+    in property <string> battery-state-text: "-";
+
+    in property <bool> low-latency: false;
+    in property <string> low-latency-status: "";
+    in property <int> kb-backlight: 0;
+    in property <bool> win-fn-swapped: false;
+    in property <bool> win-fn-available: true;
+    in property <bool> webcam-enabled: true;
+    in property <bool> webcam-supported: true;
+    in property <bool> panel-od-enabled: false;
+    in property <int> brightness-pct: 100;
+    in property <bool> brightness-available: true;
+
+    in property <bool> restore-on-resume: true;
+    in property <bool> hotkeys-enabled: true;
+    in property <bool> start-in-tray: false;
+    in property <bool> restore-idle-on-exit: true;
+    in property <bool> autostart-enabled: false;
+    in property <bool> osd-enabled: true;
+    in property <bool> fan-animation-enabled: true;
+
+    in property <[CustomProfileItem]> custom-profiles;
+    in property <string> active-profile-id: "";
+
+    callback set-battery-limit(int);
+    callback toggle-low-latency(bool);
+    callback set-kb-backlight(int);
+    callback toggle-win-fn(bool);
+    callback toggle-webcam(bool);
+    callback toggle-panel-od(bool);
+    callback trigger-touchpad-toggle();
+    callback set-brightness(int);
+    callback toggle-restore-on-resume(bool);
+    callback toggle-hotkeys(bool);
+    callback toggle-start-in-tray(bool);
+    callback toggle-restore-idle-on-exit(bool);
+    callback toggle-autostart(bool);
+    callback toggle-osd-enabled(bool);
+    callback toggle-fan-animation(bool);
+    callback preview-osd();
+    callback apply-custom-profile(string);
+    callback delete-custom-profile(string);
+
+    property <color> charge-bar-color:
+        root.battery-soc < 15 ? Theme.accent-crimson :
+        (root.battery-soc < 30 ? Theme.accent-gpu : #141518);
+
+    background: transparent;
+
+    flick := Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: max(self.height, 632px);
+
+        HorizontalLayout {
+            width: parent.width;
+            height: flick.content-height;
+            padding-left: 28px;
+            padding-right: 28px;
+            padding-top: 10px;
+            padding-bottom: 20px;
+            spacing: 16px;
+
+            // LEFT COLUMN: Pil | Donanım Anahtarları
+            VerticalLayout {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                min-width: 0px;
+                spacing: 16px;
+
+                // Top-Left: Pil
+                BentoCard {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    vertical-stretch: 1;
+                    preferred-height: 0px;
+                    min-height: 292px;
+                    min-width: 0px;
+                    border-radius: 20px;
+                    bg: #FFFFFF;
+                    border-col: #E6E5DF;
+                    use-gradient: false;
+
+                    VerticalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        padding-top: 14px;
+                        padding-bottom: 13px;
+                        spacing: 10px;
+                        alignment: space-between;
+
+                        // Header + muted power source text
+                        HorizontalLayout {
+                            height: 22px;
+                            vertical-stretch: 0;
+                            alignment: space-between;
+                            spacing: 10px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    IconBattery { size: 15px; tint: #4E5158; }
+                                }
+
+                                Text {
+                                    text: "Pil";
+                                    color: #141518;
+                                    font-family: Theme.font-display;
+                                    font-size: 13.5px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+
+                            Text {
+                                text: root.battery-ac ? "AC Adaptör" : "Pilde";
+                                color: #646870;
+                                font-family: Theme.font-body;
+                                font-size: 11px;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        // Status line + sleek 6px flat bar with #2D87AD limit notch
+                        VerticalLayout {
+                            vertical-stretch: 0;
+                            spacing: 7px;
+
+                            HorizontalLayout {
+                                height: 16px;
+                                alignment: space-between;
+                                spacing: 8px;
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text: !root.battery-limit-available
+                                        ? "Şarj sınırı salt-okunur"
+                                        : (root.battery-soc < 15
+                                            ? "Kritik pil seviyesi"
+                                            : (root.battery-soc < 30
+                                                ? "Düşük pil seviyesi"
+                                                : (root.battery-ac && root.battery-soc >= root.battery-limit
+                                                    ? "Şarj sınırında tutuluyor"
+                                                    : root.battery-state-text)));
+                                    color: !root.battery-limit-available
+                                        ? Theme.accent-gpu
+                                        : (root.battery-soc < 15
+                                            ? Theme.accent-crimson
+                                            : (root.battery-soc < 30 ? Theme.accent-gpu : #4E5158));
+                                    font-family: Theme.font-body;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                HorizontalLayout {
+                                    horizontal-stretch: 0;
+                                    spacing: 6px;
+                                    alignment: end;
+
+                                    Text {
+                                        text: "%" + root.battery-soc;
+                                        color: root.battery-soc < 15
+                                            ? Theme.accent-crimson
+                                            : (root.battery-soc < 30 ? Theme.accent-gpu : #141518);
+                                        font-family: Theme.font-mono;
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: "·";
+                                        color: #646870;
+                                        font-family: Theme.font-mono;
+                                        font-size: 10.5px;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: "Limit %" + root.battery-limit;
+                                        color: #646870;
+                                        font-family: Theme.font-mono;
+                                        font-size: 10.5px;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+
+                            bar-track := Rectangle {
+                                private property <length> limit-tick-x: Math.clamp(
+                                    bar-track.width * Math.clamp((1.0 * root.battery-limit) / 100.0, 0.0, 1.0) - 1px,
+                                    0px,
+                                    max(0px, bar-track.width - 2px)
+                                );
+
+                                height: 12px;
+                                background: transparent;
+
+                                Rectangle {
+                                    x: 0px;
+                                    y: 3px;
+                                    width: bar-track.width;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: #E6E5DF;
+                                    clip: true;
+
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: parent.width * Math.clamp((1.0 * root.battery-soc) / 100.0, 0.0, 1.0);
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: root.charge-bar-color;
+                                    }
+                                }
+
+                                // Crisp 2px #2D87AD limit notch
+                                Rectangle {
+                                    x: bar-track.limit-tick-x;
+                                    y: 0px;
+                                    width: 2px;
+                                    height: 12px;
+                                    border-radius: 1px;
+                                    background: #2D87AD;
+                                }
+                            }
+                        }
+
+                        // Preset pill rail (%60 | %80 | %100)
+                        Rectangle {
+                            height: 32px;
+                            vertical-stretch: 0;
+                            border-radius: 16px;
+                            background: #F3F2EE;
+                            border-width: 1px;
+                            border-color: #E6E5DF;
+                            opacity: root.battery-limit-available ? 1.0 : 0.48;
+
+                            HorizontalLayout {
+                                padding: 3px;
+                                spacing: 2px;
+
+                                for lim in [60, 80, 100]: EditorialPillOption {
+                                    horizontal-stretch: 1;
+                                    label: "%" + lim;
+                                    active: root.battery-limit == lim;
+                                    enabled: root.battery-limit-available;
+                                    item-height: 24px;
+                                    clicked => { root.set-battery-limit(lim); }
+                                }
+                            }
+                        }
+
+                        // Limit Slider (%50 – %100)
+                        VerticalLayout {
+                            vertical-stretch: 0;
+                            spacing: 4px;
+                            opacity: root.battery-limit-available ? 1.0 : 0.48;
+
+                            HorizontalLayout {
+                                height: 16px;
+                                alignment: space-between;
+
+                                Text {
+                                    text: "Şarj Sınırı %" + root.battery-limit;
+                                    color: #141518;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+
+                                Text {
+                                    text: "%50 – %100";
+                                    color: #646870;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            BentoSlider {
+                                value: root.battery-limit;
+                                minimum: 50;
+                                maximum: 100;
+                                enabled: root.battery-limit-available;
+                                accent-color: #141518;
+                                changed(val) => { root.set-battery-limit(val); }
+                            }
+                        }
+
+                        // Borderless 4-column typographic strip + hairline footer
+                        VerticalLayout {
+                            vertical-stretch: 0;
+                            spacing: 0px;
+
+                            Rectangle { height: 1px; background: #ECEBE6; }
+
+                            HorizontalLayout {
+                                height: 54px;
+                                spacing: 0px;
+
+                                BatteryMetricColumn {
+                                    label: "Doluluk";
+                                    value: "%" + root.battery-soc;
+                                    value-color: root.battery-soc < 15
+                                        ? Theme.accent-crimson
+                                        : (root.battery-soc < 30 ? Theme.accent-gpu : #141518);
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle { width: 1px; height: 30px; background: #ECEBE6; }
+                                }
+
+                                BatteryMetricColumn {
+                                    label: "Gerilim";
+                                    value: "" + root.battery-mv;
+                                    unit: "mV";
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle { width: 1px; height: 30px; background: #ECEBE6; }
+                                }
+
+                                BatteryMetricColumn {
+                                    label: "Sağlık";
+                                    value: root.battery-health;
+                                    value-color: Theme.accent-ok;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle { width: 1px; height: 30px; background: #ECEBE6; }
+                                }
+
+                                BatteryMetricColumn {
+                                    label: "Sıcaklık";
+                                    value: root.battery-temp;
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: #ECEBE6; }
+
+                            HorizontalLayout {
+                                height: 24px;
+                                alignment: space-between;
+                                spacing: 8px;
+
+                                Text {
+                                    text: root.battery-w + " · " + root.battery-ma + " mA";
+                                    color: #646870;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: root.battery-mah;
+                                    color: #646870;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom-Left: Donanım Anahtarları
+                BentoCard {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    vertical-stretch: 1;
+                    preferred-height: 0px;
+                    min-height: 292px;
+                    min-width: 0px;
+                    border-radius: 20px;
+                    bg: #FFFFFF;
+                    border-col: #E6E5DF;
+                    use-gradient: false;
+
+                    VerticalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        padding-top: 14px;
+                        padding-bottom: 13px;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            height: 22px;
+                            spacing: 8px;
+                            alignment: start;
+
+                            VerticalLayout {
+                                alignment: center;
+                                IconBolt { size: 14px; tint: #4E5158; }
+                            }
+
+                            Text {
+                                text: "Donanım Anahtarları";
+                                color: #141518;
+                                font-family: Theme.font-display;
+                                font-size: 13.5px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        VerticalLayout {
+                            vertical-stretch: 1;
+                            min-width: 0px;
+                            spacing: 0px;
+
+                            HardwareToggleRow {
+                                label: "Düşük Gecikme";
+                                subtitle: root.low-latency ? "Açık — CPU Idle kapalı" : "Kapalı — CPU Idle etkin";
+                                icon-kind: 1;
+                                checked: root.low-latency;
+                                enabled: true;
+                                toggled(val) => { root.toggle-low-latency(val); }
+                            }
+
+                            Rectangle { height: 1px; background: #ECEBE6; }
+
+                            HardwareToggleRow {
+                                label: "Win ↔ Fn Tuş Takası";
+                                subtitle: root.win-fn-available
+                                    ? "Sol Windows ve Fn tuşlarını değiştir"
+                                    : "Bu oturumda kullanılamıyor";
+                                icon-kind: 4;
+                                checked: root.win-fn-swapped;
+                                enabled: root.win-fn-available;
+                                toggled(val) => { root.toggle-win-fn(val); }
+                            }
+
+                            Rectangle { height: 1px; background: #ECEBE6; }
+
+                            HardwareToggleRow {
+                                label: "Kamera";
+                                subtitle: root.webcam-supported
+                                    ? "Donanımsal kamera kilidi"
+                                    : "Desteklenmiyor";
+                                icon-kind: 3;
+                                checked: root.webcam-enabled;
+                                enabled: root.webcam-supported;
+                                toggled(val) => { root.toggle-webcam(val); }
+                            }
+
+                            Rectangle { height: 1px; background: #ECEBE6; }
+
+                            HardwareToggleRow {
+                                label: "Panel OverDrive";
+                                subtitle: "Deneysel ekran hızlandırma";
+                                icon-kind: 5;
+                                checked: root.panel-od-enabled;
+                                enabled: true;
+                                toggled(val) => { root.toggle-panel-od(val); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // RIGHT COLUMN: Ekran ve Giriş | Sistem
+            VerticalLayout {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                min-width: 0px;
+                spacing: 16px;
+
+                // Top-Right: Ekran ve Giriş
+                BentoCard {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    vertical-stretch: 1;
+                    preferred-height: 0px;
+                    min-height: 292px;
+                    min-width: 0px;
+                    border-radius: 20px;
+                    bg: #FFFFFF;
+                    border-col: #E6E5DF;
+                    use-gradient: false;
+
+                    VerticalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        padding-top: 14px;
+                        padding-bottom: 13px;
+                        spacing: 0px;
+
+                        // Header
+                        HorizontalLayout {
+                            height: 22px;
+                            spacing: 8px;
+                            alignment: start;
+
+                            VerticalLayout {
+                                alignment: center;
+                                IconMonitor { size: 15px; tint: #4E5158; }
+                            }
+
+                            Text {
+                                text: "Ekran ve Giriş";
+                                color: #141518;
+                                font-family: Theme.font-display;
+                                font-size: 13.5px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        // Ekran Parlaklığı
+                        VerticalLayout {
+                            vertical-stretch: 1.2;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            spacing: 7px;
+                            alignment: center;
+
+                            HorizontalLayout {
+                                alignment: space-between;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        IconSun { size: 14px; tint: #4E5158; }
+                                    }
+
+                                    Text {
+                                        text: "Ekran Parlaklığı";
+                                        color: #141518;
+                                        font-family: Theme.font-body;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                Text {
+                                    text: root.brightness-available ? ("%" + root.brightness-pct) : "Desteklenmiyor";
+                                    color: root.brightness-available ? #141518 : Theme.accent-gpu;
+                                    font-family: Theme.font-mono;
+                                    font-size: 11.5px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            BentoSlider {
+                                value: root.brightness-pct;
+                                minimum: 0;
+                                maximum: 100;
+                                enabled: root.brightness-available;
+                                accent-color: #141518;
+                                changed(val) => { root.set-brightness(val); }
+                            }
+
+                            Rectangle {
+                                height: 32px;
+                                border-radius: 16px;
+                                background: #F3F2EE;
+                                border-width: 1px;
+                                border-color: #E6E5DF;
+
+                                HorizontalLayout {
+                                    padding: 3px;
+                                    spacing: 2px;
+
+                                    for pct in [25, 50, 75, 100]: EditorialPillOption {
+                                        horizontal-stretch: 1;
+                                        label: "%" + pct;
+                                        active: root.brightness-available && root.brightness-pct == pct;
+                                        enabled: root.brightness-available;
+                                        item-height: 24px;
+                                        clicked => { root.set-brightness(pct); }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: #ECEBE6; }
+
+                        // Klavye Arka Işığı
+                        VerticalLayout {
+                            vertical-stretch: 1.0;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            spacing: 7px;
+                            alignment: center;
+
+                            HorizontalLayout {
+                                alignment: space-between;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        IconKeyboard { size: 14px; tint: #4E5158; }
+                                    }
+
+                                    Text {
+                                        text: "Klavye Arka Işığı";
+                                        color: #141518;
+                                        font-family: Theme.font-body;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                Text {
+                                    text: root.kb-backlight + " / 3";
+                                    color: root.kb-backlight > 0 ? #141518 : #646870;
+                                    font-family: Theme.font-mono;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Rectangle {
+                                height: 32px;
+                                border-radius: 16px;
+                                background: #F3F2EE;
+                                border-width: 1px;
+                                border-color: #E6E5DF;
+
+                                HorizontalLayout {
+                                    padding: 3px;
+                                    spacing: 2px;
+
+                                    for lvl in [0, 1, 2, 3]: EditorialPillOption {
+                                        horizontal-stretch: 1;
+                                        label: lvl == 0 ? "Kapalı" : (lvl == 1 ? "Düşük" : (lvl == 2 ? "Orta" : "Yüksek"));
+                                        active: root.kb-backlight == lvl;
+                                        item-height: 24px;
+                                        clicked => { root.set-kb-backlight(lvl); }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: #ECEBE6; }
+
+                        // Touchpad
+                        Rectangle {
+                            vertical-stretch: 0.9;
+                            min-height: 52px;
+                            background: transparent;
+
+                            HorizontalLayout {
+                                padding-top: 6px;
+                                spacing: 10px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    spacing: 9px;
+                                    alignment: start;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        horizontal-stretch: 0;
+                                        IconTouchpad { size: 15px; tint: #4E5158; }
+                                    }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        alignment: center;
+                                        spacing: 2px;
+
+                                        Text {
+                                            min-width: 0px;
+                                            text: "Touchpad";
+                                            color: #141518;
+                                            font-family: Theme.font-body;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            min-width: 0px;
+                                            text: "Dokunmatik yüzeyi anlık açıp kapatır (durum okunamaz)";
+                                            color: #646870;
+                                            font-family: Theme.font-body;
+                                            font-size: 11px;
+                                            overflow: elide;
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 0;
+                                    BentoButton {
+                                        label: "Değiştir";
+                                        variant: 0;
+                                        btn-height: 28px;
+                                        pad-h: 13px;
+                                        font-sz: 10.5px;
+                                        clicked => { root.trigger-touchpad-toggle(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom-Right: Sistem
+                BentoCard {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    vertical-stretch: 1;
+                    preferred-height: 0px;
+                    min-height: 292px;
+                    min-width: 0px;
+                    border-radius: 20px;
+                    bg: #FFFFFF;
+                    border-col: #E6E5DF;
+                    use-gradient: false;
+
+                    VerticalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        padding-top: 14px;
+                        padding-bottom: 13px;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            height: 22px;
+                            spacing: 8px;
+                            alignment: start;
+
+                            VerticalLayout {
+                                alignment: center;
+                                IconShield { size: 14px; tint: #4E5158; }
+                            }
+
+                            Text {
+                                text: "Sistem";
+                                color: #141518;
+                                font-family: Theme.font-display;
+                                font-size: 13.5px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        VerticalLayout {
+                            vertical-stretch: 1;
+                            min-width: 0px;
+                            spacing: 0px;
+
+                            SystemToggleRow {
+                                label: "Windows ile Başlat";
+                                checked: root.autostart-enabled;
+                                toggled(val) => { root.toggle-autostart(val); }
+                            }
+
+                            Rectangle { height: 1px; background: #ECEBE6; }
+
+                            SystemToggleRow {
+                                label: "Tepside Başlat";
+                                checked: root.start-in-tray;
+                                toggled(val) => { root.toggle-start-in-tray(val); }
+                            }
+
+                            Rectangle { height: 1px; background: #ECEBE6; }
+
+                            SystemToggleRow {
+                                label: "Uyku Sonrası Geri Yükle";
+                                checked: root.restore-on-resume;
+                                toggled(val) => { root.toggle-restore-on-resume(val); }
+                            }
+
+                            Rectangle { height: 1px; background: #ECEBE6; }
+
+                            SystemToggleRow {
+                                label: "Genel Kısayollar";
+                                hint: "Fn+F7 · Ctrl+Alt+F7/F8";
+                                checked: root.hotkeys-enabled;
+                                toggled(val) => { root.toggle-hotkeys(val); }
+                            }
+
+                            Rectangle { height: 1px; background: #ECEBE6; }
+
+                            // Ekran Göstergesi (OSD) row with Önizle hairline button
+                            Rectangle {
+                                vertical-stretch: 1;
+                                min-width: 0px;
+                                min-height: 28px;
+                                border-radius: 6px;
+                                background: osd-ta.has-hover ? #F8F7F4 : transparent;
+
+                                animate background { duration: 110ms; easing: ease-out; }
+
+                                HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    spacing: 10px;
+
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        background: transparent;
+                                        clip: true;
+
+                                        HorizontalLayout {
+                                            min-width: 0px;
+                                            alignment: start;
+
+                                            Text {
+                                                min-width: 0px;
+                                                text: "Ekran Göstergesi (OSD)";
+                                                color: #141518;
+                                                font-family: Theme.font-body;
+                                                font-size: 11.5px;
+                                                font-weight: 500;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                        }
+
+                                        osd-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.toggle-osd-enabled(!root.osd-enabled); }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        horizontal-stretch: 0;
+                                        spacing: 10px;
+                                        alignment: end;
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            BentoButton {
+                                                label: "Önizle";
+                                                variant: 0;
+                                                btn-height: 22px;
+                                                pad-h: 9px;
+                                                font-sz: 11px;
+                                                clicked => { root.preview-osd(); }
+                                            }
+                                        }
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            BentoToggle {
+                                                checked: root.osd-enabled;
+                                                enabled: true;
+                                                accent-color: #111214;
+                                                toggled(val) => { root.toggle-osd-enabled(val); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: #ECEBE6; }
+
+                            SystemToggleRow {
+                                label: "Fan Animasyonu";
+                                checked: root.fan-animation-enabled;
+                                toggled(val) => { root.toggle-fan-animation(val); }
+                            }
+
+                            Rectangle { height: 1px; background: #ECEBE6; }
+
+                            SystemToggleRow {
+                                label: "Çıkışta CPU Idle Geri Al";
+                                checked: root.restore-idle-on-exit;
+                                toggled(val) => { root.toggle-restore-idle-on-exit(val); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

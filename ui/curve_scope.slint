@@ -1,0 +1,947 @@
+import { Theme, CurvePointItem } from "theme.slint";
+
+component DashedCurvePath inherits Rectangle {
+    in property <[CurvePointItem]> pts;
+    in property <length> plot-w;
+    in property <length> plot-h;
+    in property <length> y-pad-top;
+    in property <length> data-h;
+    in property <color> stroke-col;
+    in property <length> stroke-w: 1.5px;
+
+    background: transparent;
+
+    pure function px(idx: int) -> float {
+        return Math.clamp(
+            (max(1px, root.plot-w) / 1px) * (idx < root.pts.length ? root.pts[idx].x-frac : 0.0),
+            0.0,
+            max(1.0, root.plot-w / 1px)
+        );
+    }
+
+    pure function py(idx: int) -> float {
+        return (root.y-pad-top + root.data-h * Math.clamp(
+            idx < root.pts.length ? root.pts[idx].y-frac : 1.0,
+            0.0,
+            1.0
+        )) / 1px;
+    }
+
+    pure function lx(x0: float, x1: float, t: float) -> float {
+        return x0 + (x1 - x0) * t;
+    }
+
+    if root.pts.length >= 7: Path {
+        width: root.plot-w;
+        height: root.plot-h;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: max(1, root.plot-w / 1px);
+        viewbox-height: max(1, root.plot-h / 1px);
+        fill: transparent;
+        stroke: root.stroke-col;
+        stroke-width: root.stroke-w;
+
+        // Left tail (0 -> P0)
+        MoveTo { x: root.lx(0.0, root.px(0), 0.02); y: root.py(0); }
+        LineTo { x: root.lx(0.0, root.px(0), 0.08); y: root.py(0); }
+        MoveTo { x: root.lx(0.0, root.px(0), 0.14); y: root.py(0); }
+        LineTo { x: root.lx(0.0, root.px(0), 0.20); y: root.py(0); }
+        MoveTo { x: root.lx(0.0, root.px(0), 0.26); y: root.py(0); }
+        LineTo { x: root.lx(0.0, root.px(0), 0.32); y: root.py(0); }
+        MoveTo { x: root.lx(0.0, root.px(0), 0.38); y: root.py(0); }
+        LineTo { x: root.lx(0.0, root.px(0), 0.44); y: root.py(0); }
+        MoveTo { x: root.lx(0.0, root.px(0), 0.50); y: root.py(0); }
+        LineTo { x: root.lx(0.0, root.px(0), 0.56); y: root.py(0); }
+        MoveTo { x: root.lx(0.0, root.px(0), 0.62); y: root.py(0); }
+        LineTo { x: root.lx(0.0, root.px(0), 0.68); y: root.py(0); }
+        MoveTo { x: root.lx(0.0, root.px(0), 0.74); y: root.py(0); }
+        LineTo { x: root.lx(0.0, root.px(0), 0.80); y: root.py(0); }
+        MoveTo { x: root.lx(0.0, root.px(0), 0.86); y: root.py(0); }
+        LineTo { x: root.lx(0.0, root.px(0), 0.92); y: root.py(0); }
+
+        // P0 -> P1
+        MoveTo { x: root.lx(root.px(0), root.px(1), 0.08); y: root.lx(root.py(0), root.py(1), 0.08); }
+        LineTo { x: root.lx(root.px(0), root.px(1), 0.28); y: root.lx(root.py(0), root.py(1), 0.28); }
+        MoveTo { x: root.lx(root.px(0), root.px(1), 0.40); y: root.lx(root.py(0), root.py(1), 0.40); }
+        LineTo { x: root.lx(root.px(0), root.px(1), 0.60); y: root.lx(root.py(0), root.py(1), 0.60); }
+        MoveTo { x: root.lx(root.px(0), root.px(1), 0.72); y: root.lx(root.py(0), root.py(1), 0.72); }
+        LineTo { x: root.lx(root.px(0), root.px(1), 0.92); y: root.lx(root.py(0), root.py(1), 0.92); }
+
+        // P1 -> P2
+        MoveTo { x: root.lx(root.px(1), root.px(2), 0.08); y: root.lx(root.py(1), root.py(2), 0.08); }
+        LineTo { x: root.lx(root.px(1), root.px(2), 0.28); y: root.lx(root.py(1), root.py(2), 0.28); }
+        MoveTo { x: root.lx(root.px(1), root.px(2), 0.40); y: root.lx(root.py(1), root.py(2), 0.40); }
+        LineTo { x: root.lx(root.px(1), root.px(2), 0.60); y: root.lx(root.py(1), root.py(2), 0.60); }
+        MoveTo { x: root.lx(root.px(1), root.px(2), 0.72); y: root.lx(root.py(1), root.py(2), 0.72); }
+        LineTo { x: root.lx(root.px(1), root.px(2), 0.92); y: root.lx(root.py(1), root.py(2), 0.92); }
+
+        // P2 -> P3
+        MoveTo { x: root.lx(root.px(2), root.px(3), 0.08); y: root.lx(root.py(2), root.py(3), 0.08); }
+        LineTo { x: root.lx(root.px(2), root.px(3), 0.28); y: root.lx(root.py(2), root.py(3), 0.28); }
+        MoveTo { x: root.lx(root.px(2), root.px(3), 0.40); y: root.lx(root.py(2), root.py(3), 0.40); }
+        LineTo { x: root.lx(root.px(2), root.px(3), 0.60); y: root.lx(root.py(2), root.py(3), 0.60); }
+        MoveTo { x: root.lx(root.px(2), root.px(3), 0.72); y: root.lx(root.py(2), root.py(3), 0.72); }
+        LineTo { x: root.lx(root.px(2), root.px(3), 0.92); y: root.lx(root.py(2), root.py(3), 0.92); }
+
+        // P3 -> P4
+        MoveTo { x: root.lx(root.px(3), root.px(4), 0.08); y: root.lx(root.py(3), root.py(4), 0.08); }
+        LineTo { x: root.lx(root.px(3), root.px(4), 0.28); y: root.lx(root.py(3), root.py(4), 0.28); }
+        MoveTo { x: root.lx(root.px(3), root.px(4), 0.40); y: root.lx(root.py(3), root.py(4), 0.40); }
+        LineTo { x: root.lx(root.px(3), root.px(4), 0.60); y: root.lx(root.py(3), root.py(4), 0.60); }
+        MoveTo { x: root.lx(root.px(3), root.px(4), 0.72); y: root.lx(root.py(3), root.py(4), 0.72); }
+        LineTo { x: root.lx(root.px(3), root.px(4), 0.92); y: root.lx(root.py(3), root.py(4), 0.92); }
+
+        // P4 -> P5
+        MoveTo { x: root.lx(root.px(4), root.px(5), 0.08); y: root.lx(root.py(4), root.py(5), 0.08); }
+        LineTo { x: root.lx(root.px(4), root.px(5), 0.28); y: root.lx(root.py(4), root.py(5), 0.28); }
+        MoveTo { x: root.lx(root.px(4), root.px(5), 0.40); y: root.lx(root.py(4), root.py(5), 0.40); }
+        LineTo { x: root.lx(root.px(4), root.px(5), 0.60); y: root.lx(root.py(4), root.py(5), 0.60); }
+        MoveTo { x: root.lx(root.px(4), root.px(5), 0.72); y: root.lx(root.py(4), root.py(5), 0.72); }
+        LineTo { x: root.lx(root.px(4), root.px(5), 0.92); y: root.lx(root.py(4), root.py(5), 0.92); }
+
+        // P5 -> P6
+        MoveTo { x: root.lx(root.px(5), root.px(6), 0.08); y: root.lx(root.py(5), root.py(6), 0.08); }
+        LineTo { x: root.lx(root.px(5), root.px(6), 0.28); y: root.lx(root.py(5), root.py(6), 0.28); }
+        MoveTo { x: root.lx(root.px(5), root.px(6), 0.40); y: root.lx(root.py(5), root.py(6), 0.40); }
+        LineTo { x: root.lx(root.px(5), root.px(6), 0.60); y: root.lx(root.py(5), root.py(6), 0.60); }
+        MoveTo { x: root.lx(root.px(5), root.px(6), 0.72); y: root.lx(root.py(5), root.py(6), 0.72); }
+        LineTo { x: root.lx(root.px(5), root.px(6), 0.92); y: root.lx(root.py(5), root.py(6), 0.92); }
+
+        // Right tail (P6 -> plot right edge)
+        MoveTo { x: root.lx(root.px(6), root.plot-w / 1px, 0.08); y: root.py(6); }
+        LineTo { x: root.lx(root.px(6), root.plot-w / 1px, 0.22); y: root.py(6); }
+        MoveTo { x: root.lx(root.px(6), root.plot-w / 1px, 0.32); y: root.py(6); }
+        LineTo { x: root.lx(root.px(6), root.plot-w / 1px, 0.46); y: root.py(6); }
+        MoveTo { x: root.lx(root.px(6), root.plot-w / 1px, 0.56); y: root.py(6); }
+        LineTo { x: root.lx(root.px(6), root.plot-w / 1px, 0.70); y: root.py(6); }
+        MoveTo { x: root.lx(root.px(6), root.plot-w / 1px, 0.80); y: root.py(6); }
+        LineTo { x: root.lx(root.px(6), root.plot-w / 1px, 0.94); y: root.py(6); }
+    }
+}
+
+component LiveConnector inherits Rectangle {
+    in property <length> live-x;
+    in property <length> live-y;
+    in property <length> target-y;
+    in property <color> accent;
+    in property <bool> emphasized: true;
+
+    private property <length> y-top: min(root.live-y, root.target-y);
+    private property <length> y-bot: max(root.live-y, root.target-y);
+    private property <length> span: max(0px, root.y-bot - root.y-top);
+
+    background: transparent;
+
+    if root.span > 2px: Rectangle {
+        x: root.live-x - 0.5px;
+        y: root.y-top;
+        width: 1px;
+        height: root.span;
+        background: transparent;
+        clip: true;
+
+        animate x { duration: 220ms; easing: ease-out; }
+        animate y { duration: 220ms; easing: ease-out; }
+        animate height { duration: 220ms; easing: ease-out; }
+
+        for i in 64: Rectangle {
+            x: 0px;
+            y: i * 6px;
+            width: 1px;
+            height: 3px;
+            background: root.accent.with-alpha(root.emphasized ? 0.55 : 0.30);
+        }
+    }
+
+    if root.span > 2px: Rectangle {
+        x: root.live-x - 2.5px;
+        y: root.target-y - 2.5px;
+        width: 5px;
+        height: 5px;
+        border-radius: 2.5px;
+        background: #0D0E10;
+        border-width: 1.5px;
+        border-color: root.accent.with-alpha(0.90);
+
+        animate x { duration: 220ms; easing: ease-out; }
+        animate y { duration: 220ms; easing: ease-out; }
+    }
+}
+
+export component CurveScope inherits Rectangle {
+    in property <int> target: 0; // 0 = CPU editable + GPU ghost, 1 = GPU editable + CPU ghost, 2 = Both compare
+    in-out property <int> selected-idx: 6; // 0..6, default P7
+    in property <bool> unlock-temps: false;
+    in property <bool> monotonic-lock: true;
+    in property <bool> preview-only: false;
+    in property <bool> cooler-boost: false;
+    in property <[CurvePointItem]> cpu-points;
+    in property <[CurvePointItem]> gpu-points;
+    in property <float> live-cpu-x-frac: 0.0;
+    in property <float> live-cpu-y-frac: 0.0;
+    in property <float> live-gpu-x-frac: 0.0;
+    in property <float> live-gpu-y-frac: 0.0;
+    in property <int> cpu-temp: 0;
+    in property <int> cpu-duty: 0;
+    in property <int> gpu-temp: 0;
+    in property <int> gpu-duty: 0;
+
+    callback point-changed(int, int, int, int);
+
+    private property <color> obsidian-bg: #0D0E10;
+    private property <color> obsidian-cpu: #7AC2DE;
+    private property <color> obsidian-gpu: #E29E4B;
+    private property <color> obsidian-crimson: #E8746A;
+    private property <color> obsidian-text: #F2F3F6;
+    private property <color> obsidian-sec: #A4AAB6;
+    private property <color> obsidian-muted: #8C93A2;
+    private property <color> obsidian-grid-major: #1A1D24;
+    private property <color> obsidian-grid-minor: #13151B;
+
+    property <length> pad-left: root.preview-only ? 46px : 50px;
+    property <length> pad-right: root.preview-only ? 16px : 20px;
+    property <length> pad-top: root.preview-only ? 12px : 14px;
+    property <length> pad-bottom: root.preview-only ? 24px : 26px;
+    property <length> plot-w: max(120px, root.width - pad-left - pad-right);
+    property <length> plot-h: max(120px, root.height - pad-top - pad-bottom);
+    property <length> y-pad-top: 6px;
+    property <length> y-pad-bot: 8px;
+    property <length> data-h: max(80px, root.plot-h - root.y-pad-top - root.y-pad-bot);
+
+    property <int> dragging-idx: -1;
+    property <int> drag-temp: 0;
+    property <int> drag-speed: 0;
+    property <int> hovered-idx: -1;
+
+    property <bool> is-compare: root.target == 2;
+    property <bool> editable: root.target == 0 || root.target == 1;
+    property <bool> is-interactive: !root.preview-only && root.editable;
+    property <bool> show-cpu-active: root.target == 0 || root.target == 2;
+    property <bool> show-gpu-active: root.target == 1 || root.target == 2;
+    property <bool> show-coord-chip: root.dragging-idx >= 0 || root.hovered-idx >= 0;
+    property <color> active-color: root.target == 1 ? root.obsidian-gpu : root.obsidian-cpu;
+    property <[CurvePointItem]> active-points: root.target == 1 ? root.gpu-points : root.cpu-points;
+    property <int> pill-idx: root.dragging-idx >= 0 ? root.dragging-idx : root.hovered-idx;
+    property <float> live-x-diff: root.live-cpu-x-frac - root.live-gpu-x-frac;
+    property <bool> chips-close: root.cpu-temp > 0 && root.gpu-temp > 0
+        && (root.live-x-diff >= 0.0 ? root.live-x-diff : -root.live-x-diff) < 0.09;
+    property <int> cpu-target-duty: root.interp-curve-duty(root.target == 0, root.cpu-points, root.cpu-temp);
+    property <int> gpu-target-duty: root.interp-curve-duty(root.target == 1, root.gpu-points, root.gpu-temp);
+
+    background: transparent;
+    min-height: root.preview-only ? 170px : 220px;
+
+    changed target => {
+        root.dragging-idx = -1;
+        root.hovered-idx = -1;
+    }
+
+    changed preview-only => {
+        if (root.preview-only) {
+            root.dragging-idx = -1;
+            root.hovered-idx = -1;
+        }
+    }
+
+    function clamp-temp(px: length) -> int {
+        return max(0, min(100, round(max(0.0, min(1.0, px / max(1px, root.plot-w))) * 100.0)));
+    }
+
+    function clamp-speed(py: length) -> int {
+        return max(0, min(100, round((1.0 - max(0.0, min(1.0, (py - root.y-pad-top) / max(1px, root.data-h)))) * 100.0)));
+    }
+
+    pure function abs-diff(a: float, b: float) -> float {
+        return a >= b ? (a - b) : (b - a);
+    }
+
+    pure function pt-overlaps(pts-a: [CurvePointItem], pts-b: [CurvePointItem], idx: int) -> bool {
+        return idx < pts-a.length && idx < pts-b.length
+            && root.abs-diff(1.0 * pts-a[idx].temp, 1.0 * pts-b[idx].temp) <= 1.0
+            && root.abs-diff(1.0 * pts-a[idx].speed, 1.0 * pts-b[idx].speed) <= 2.0;
+    }
+
+    pure function y-for-frac(frac: float) -> length {
+        return root.y-pad-top + root.data-h * Math.clamp(frac, 0.0, 1.0);
+    }
+
+    pure function y-for-frac-px(frac: float) -> float {
+        return root.y-for-frac(frac) / 1px;
+    }
+
+    pure function lerp-duty(temp: float, t0: float, s0: float, t1: float, s1: float) -> float {
+        return t1 <= t0
+            ? s1
+            : s0 + (s1 - s0) * Math.clamp((temp - t0) / (t1 - t0), 0.0, 1.0);
+    }
+
+    pure function eff-temp(is-active: bool, pts: [CurvePointItem], idx: int) -> float {
+        return is-active && root.dragging-idx == idx
+            ? (1.0 * root.drag-temp)
+            : (idx < pts.length ? (1.0 * pts[idx].temp) : 0.0);
+    }
+
+    pure function eff-speed(is-active: bool, pts: [CurvePointItem], idx: int) -> float {
+        return is-active && root.dragging-idx == idx
+            ? (1.0 * root.drag-speed)
+            : (idx < pts.length ? (1.0 * pts[idx].speed) : 0.0);
+    }
+
+    pure function interp-curve-duty(is-active: bool, pts: [CurvePointItem], temp: int) -> int {
+        return pts.length < 7 ? 0 : Math.clamp(Math.round(
+            (1.0 * temp) <= root.eff-temp(is-active, pts, 0) ? root.eff-speed(is-active, pts, 0) :
+            ((1.0 * temp) <= root.eff-temp(is-active, pts, 1) ? root.lerp-duty(1.0 * temp, root.eff-temp(is-active, pts, 0), root.eff-speed(is-active, pts, 0), root.eff-temp(is-active, pts, 1), root.eff-speed(is-active, pts, 1)) :
+            ((1.0 * temp) <= root.eff-temp(is-active, pts, 2) ? root.lerp-duty(1.0 * temp, root.eff-temp(is-active, pts, 1), root.eff-speed(is-active, pts, 1), root.eff-temp(is-active, pts, 2), root.eff-speed(is-active, pts, 2)) :
+            ((1.0 * temp) <= root.eff-temp(is-active, pts, 3) ? root.lerp-duty(1.0 * temp, root.eff-temp(is-active, pts, 2), root.eff-speed(is-active, pts, 2), root.eff-temp(is-active, pts, 3), root.eff-speed(is-active, pts, 3)) :
+            ((1.0 * temp) <= root.eff-temp(is-active, pts, 4) ? root.lerp-duty(1.0 * temp, root.eff-temp(is-active, pts, 3), root.eff-speed(is-active, pts, 3), root.eff-temp(is-active, pts, 4), root.eff-speed(is-active, pts, 4)) :
+            ((1.0 * temp) <= root.eff-temp(is-active, pts, 5) ? root.lerp-duty(1.0 * temp, root.eff-temp(is-active, pts, 4), root.eff-speed(is-active, pts, 4), root.eff-temp(is-active, pts, 5), root.eff-speed(is-active, pts, 5)) :
+            ((1.0 * temp) <= root.eff-temp(is-active, pts, 6) ? root.lerp-duty(1.0 * temp, root.eff-temp(is-active, pts, 5), root.eff-speed(is-active, pts, 5), root.eff-temp(is-active, pts, 6), root.eff-speed(is-active, pts, 6)) :
+            root.eff-speed(is-active, pts, 6)))))))
+        ), 0, 100);
+    }
+
+    pure function px-x(is-active: bool, pts: [CurvePointItem], idx: int) -> float {
+        return Math.clamp(
+            (max(1px, root.plot-w) / 1px) * (
+                is-active && root.dragging-idx == idx
+                    ? (root.drag-temp / 100.0)
+                    : (idx < pts.length ? pts[idx].x-frac : 0.0)
+            ),
+            0.0,
+            max(1.0, root.plot-w / 1px)
+        );
+    }
+
+    pure function px-y(is-active: bool, pts: [CurvePointItem], idx: int) -> float {
+        return root.y-for-frac-px(
+            is-active && root.dragging-idx == idx
+                ? (1.0 - root.drag-speed / 100.0)
+                : (idx < pts.length ? pts[idx].y-frac : 1.0)
+        );
+    }
+
+    // Y-axis percentage labels and axis ticks
+    for pct in [100, 75, 50, 25, 0]: Text {
+        x: 0px;
+        y: root.pad-top + root.y-for-frac(1.0 - pct / 100.0) - 6px;
+        width: root.pad-left - 9px;
+        text: "%" + pct;
+        color: root.obsidian-muted;
+        font-family: Theme.font-mono;
+        font-size: 10.5px;
+        horizontal-alignment: right;
+    }
+
+    for pct in [100, 75, 50, 25, 0]: Rectangle {
+        x: root.pad-left - 5px;
+        y: root.pad-top + root.y-for-frac(1.0 - pct / 100.0);
+        width: 5px;
+        height: 1px;
+        background: #242832;
+    }
+
+    // X-axis temperature labels and axis ticks
+    for temp in [0, 20, 40, 60, 80, 100]: Text {
+        x: root.pad-left + root.plot-w * (temp / 100.0) - 20px;
+        y: root.pad-top + root.plot-h + 7px;
+        width: 40px;
+        text: temp + "°C";
+        color: temp == 80 ? root.obsidian-sec : root.obsidian-muted;
+        font-family: Theme.font-mono;
+        font-size: 10.5px;
+        horizontal-alignment: center;
+    }
+
+    for temp in [0, 20, 40, 60, 80, 100]: Rectangle {
+        x: root.pad-left + root.plot-w * (temp / 100.0);
+        y: root.pad-top + root.plot-h;
+        width: 1px;
+        height: 5px;
+        background: #242832;
+    }
+
+    // Crisp #0D0E10 obsidian scope plot (zero area fills, zero red curtain)
+    plot := Rectangle {
+        x: root.pad-left;
+        y: root.pad-top;
+        width: root.plot-w;
+        height: root.plot-h;
+        background: root.obsidian-bg;
+        border-width: 1px;
+        border-color: root.obsidian-grid-major;
+        border-radius: 8px;
+        clip: true;
+
+        // Minor horizontal gridlines (12.5%, 37.5%, 62.5%, 87.5%)
+        for frac in [0.125, 0.375, 0.625, 0.875]: Rectangle {
+            x: 0px;
+            y: root.y-for-frac(frac);
+            width: plot.width;
+            height: 1px;
+            background: root.obsidian-grid-minor;
+        }
+
+        // Minor vertical gridlines (10, 30, 50, 70, 90°C)
+        for frac in [0.1, 0.3, 0.5, 0.7, 0.9]: Rectangle {
+            x: plot.width * frac;
+            y: 0px;
+            width: 1px;
+            height: plot.height;
+            background: root.obsidian-grid-minor;
+        }
+
+        // Major horizontal gridlines (25%, 50%, 75%)
+        for frac in [0.25, 0.5, 0.75]: Rectangle {
+            x: 0px;
+            y: root.y-for-frac(frac);
+            width: plot.width;
+            height: 1px;
+            background: root.obsidian-grid-major;
+        }
+
+        // Major vertical gridlines (20, 40, 60, 80°C)
+        for frac in [0.2, 0.4, 0.6, 0.8]: Rectangle {
+            x: plot.width * frac;
+            y: 0px;
+            width: 1px;
+            height: plot.height;
+            background: root.obsidian-grid-major;
+        }
+
+        // Subtle 1px 85°C PT7 vertical reference hairline
+        Rectangle {
+            x: plot.width * 0.85;
+            y: 0px;
+            width: 1px;
+            height: plot.height;
+            background: #E8746A40;
+        }
+
+        // Subtle live operating crosshair — CPU
+        if root.cpu-temp > 0: Rectangle {
+            x: plot.width * root.live-cpu-x-frac;
+            y: 0px;
+            width: 1px;
+            height: plot.height;
+            background: root.show-cpu-active ? #7AC2DE45 : #7AC2DE20;
+            animate x { duration: 220ms; easing: ease-out; }
+        }
+        if root.show-cpu-active && root.cpu-temp > 0: Rectangle {
+            x: 0px;
+            y: root.y-for-frac(root.live-cpu-y-frac);
+            width: plot.width;
+            height: 1px;
+            background: #7AC2DE30;
+            animate y { duration: 220ms; easing: ease-out; }
+        }
+
+        // Subtle live operating crosshair — GPU
+        if root.gpu-temp > 0: Rectangle {
+            x: plot.width * root.live-gpu-x-frac;
+            y: 0px;
+            width: 1px;
+            height: plot.height;
+            background: root.show-gpu-active ? #E29E4B45 : #E29E4B20;
+            animate x { duration: 220ms; easing: ease-out; }
+        }
+        if root.show-gpu-active && root.gpu-temp > 0: Rectangle {
+            x: 0px;
+            y: root.y-for-frac(root.live-gpu-y-frac);
+            width: plot.width;
+            height: 1px;
+            background: #E29E4B30;
+            animate y { duration: 220ms; easing: ease-out; }
+        }
+
+        // Ghost GPU subtle continuous rail beneath active trace
+        if (root.target == 0 || root.is-compare) && root.gpu-points.length >= 7: Path {
+            width: plot.width;
+            height: plot.height;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: max(1, plot.width / 1px);
+            viewbox-height: max(1, plot.height / 1px);
+            fill: transparent;
+            stroke: #E29E4B55;
+            stroke-width: root.is-compare ? 1.5px : 1.25px;
+            stroke-line-cap: LineCap.round;
+            stroke-line-join: LineJoin.round;
+            MoveTo { x: 0; y: root.px-y(false, root.gpu-points, 0); }
+            LineTo { x: root.px-x(false, root.gpu-points, 0); y: root.px-y(false, root.gpu-points, 0); }
+            LineTo { x: root.px-x(false, root.gpu-points, 1); y: root.px-y(false, root.gpu-points, 1); }
+            LineTo { x: root.px-x(false, root.gpu-points, 2); y: root.px-y(false, root.gpu-points, 2); }
+            LineTo { x: root.px-x(false, root.gpu-points, 3); y: root.px-y(false, root.gpu-points, 3); }
+            LineTo { x: root.px-x(false, root.gpu-points, 4); y: root.px-y(false, root.gpu-points, 4); }
+            LineTo { x: root.px-x(false, root.gpu-points, 5); y: root.px-y(false, root.gpu-points, 5); }
+            LineTo { x: root.px-x(false, root.gpu-points, 6); y: root.px-y(false, root.gpu-points, 6); }
+            LineTo { x: plot.width / 1px; y: root.px-y(false, root.gpu-points, 6); }
+        }
+
+        // Ghost CPU subtle continuous rail beneath active GPU trace
+        if root.target == 1 && root.cpu-points.length >= 7: Path {
+            width: plot.width;
+            height: plot.height;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: max(1, plot.width / 1px);
+            viewbox-height: max(1, plot.height / 1px);
+            fill: transparent;
+            stroke: #7AC2DE55;
+            stroke-width: 1.25px;
+            stroke-line-cap: LineCap.round;
+            stroke-line-join: LineJoin.round;
+            MoveTo { x: 0; y: root.px-y(false, root.cpu-points, 0); }
+            LineTo { x: root.px-x(false, root.cpu-points, 0); y: root.px-y(false, root.cpu-points, 0); }
+            LineTo { x: root.px-x(false, root.cpu-points, 1); y: root.px-y(false, root.cpu-points, 1); }
+            LineTo { x: root.px-x(false, root.cpu-points, 2); y: root.px-y(false, root.cpu-points, 2); }
+            LineTo { x: root.px-x(false, root.cpu-points, 3); y: root.px-y(false, root.cpu-points, 3); }
+            LineTo { x: root.px-x(false, root.cpu-points, 4); y: root.px-y(false, root.cpu-points, 4); }
+            LineTo { x: root.px-x(false, root.cpu-points, 5); y: root.px-y(false, root.cpu-points, 5); }
+            LineTo { x: root.px-x(false, root.cpu-points, 6); y: root.px-y(false, root.cpu-points, 6); }
+            LineTo { x: plot.width / 1px; y: root.px-y(false, root.cpu-points, 6); }
+        }
+
+        // Crisp 2px active CPU trace
+        if root.show-cpu-active && root.cpu-points.length >= 7: Path {
+            width: plot.width;
+            height: plot.height;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: max(1, plot.width / 1px);
+            viewbox-height: max(1, plot.height / 1px);
+            fill: transparent;
+            stroke: root.obsidian-cpu;
+            stroke-width: 2px;
+            stroke-line-cap: LineCap.round;
+            stroke-line-join: LineJoin.round;
+            MoveTo { x: 0; y: root.px-y(root.target == 0, root.cpu-points, 0); }
+            LineTo { x: root.px-x(root.target == 0, root.cpu-points, 0); y: root.px-y(root.target == 0, root.cpu-points, 0); }
+            LineTo { x: root.px-x(root.target == 0, root.cpu-points, 1); y: root.px-y(root.target == 0, root.cpu-points, 1); }
+            LineTo { x: root.px-x(root.target == 0, root.cpu-points, 2); y: root.px-y(root.target == 0, root.cpu-points, 2); }
+            LineTo { x: root.px-x(root.target == 0, root.cpu-points, 3); y: root.px-y(root.target == 0, root.cpu-points, 3); }
+            LineTo { x: root.px-x(root.target == 0, root.cpu-points, 4); y: root.px-y(root.target == 0, root.cpu-points, 4); }
+            LineTo { x: root.px-x(root.target == 0, root.cpu-points, 5); y: root.px-y(root.target == 0, root.cpu-points, 5); }
+            LineTo { x: root.px-x(root.target == 0, root.cpu-points, 6); y: root.px-y(root.target == 0, root.cpu-points, 6); }
+            LineTo { x: plot.width / 1px; y: root.px-y(root.target == 0, root.cpu-points, 6); }
+        }
+
+        // Crisp 2px active GPU trace (when GPU is sole editable channel)
+        if root.target == 1 && root.gpu-points.length >= 7: Path {
+            width: plot.width;
+            height: plot.height;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: max(1, plot.width / 1px);
+            viewbox-height: max(1, plot.height / 1px);
+            fill: transparent;
+            stroke: root.obsidian-gpu;
+            stroke-width: 2px;
+            stroke-line-cap: LineCap.round;
+            stroke-line-join: LineJoin.round;
+            MoveTo { x: 0; y: root.px-y(true, root.gpu-points, 0); }
+            LineTo { x: root.px-x(true, root.gpu-points, 0); y: root.px-y(true, root.gpu-points, 0); }
+            LineTo { x: root.px-x(true, root.gpu-points, 1); y: root.px-y(true, root.gpu-points, 1); }
+            LineTo { x: root.px-x(true, root.gpu-points, 2); y: root.px-y(true, root.gpu-points, 2); }
+            LineTo { x: root.px-x(true, root.gpu-points, 3); y: root.px-y(true, root.gpu-points, 3); }
+            LineTo { x: root.px-x(true, root.gpu-points, 4); y: root.px-y(true, root.gpu-points, 4); }
+            LineTo { x: root.px-x(true, root.gpu-points, 5); y: root.px-y(true, root.gpu-points, 5); }
+            LineTo { x: root.px-x(true, root.gpu-points, 6); y: root.px-y(true, root.gpu-points, 6); }
+            LineTo { x: plot.width / 1px; y: root.px-y(true, root.gpu-points, 6); }
+        }
+
+        // Dashed secondary GPU trace over CPU (prevents overlapping segments disappearing)
+        if root.target == 0 || root.is-compare: DashedCurvePath {
+            width: plot.width;
+            height: plot.height;
+            pts: root.gpu-points;
+            plot-w: plot.width;
+            plot-h: plot.height;
+            y-pad-top: root.y-pad-top;
+            data-h: root.data-h;
+            stroke-col: #0D0E10E0;
+            stroke-w: root.is-compare ? 3.2px : 2.8px;
+        }
+        if root.target == 0 || root.is-compare: DashedCurvePath {
+            width: plot.width;
+            height: plot.height;
+            pts: root.gpu-points;
+            plot-w: plot.width;
+            plot-h: plot.height;
+            y-pad-top: root.y-pad-top;
+            data-h: root.data-h;
+            stroke-col: root.is-compare ? root.obsidian-gpu : #E29E4BD8;
+            stroke-w: root.is-compare ? 1.8px : 1.5px;
+        }
+
+        // Dashed secondary CPU trace over GPU
+        if root.target == 1: DashedCurvePath {
+            width: plot.width;
+            height: plot.height;
+            pts: root.cpu-points;
+            plot-w: plot.width;
+            plot-h: plot.height;
+            y-pad-top: root.y-pad-top;
+            data-h: root.data-h;
+            stroke-col: #0D0E10E0;
+            stroke-w: 2.8px;
+        }
+        if root.target == 1: DashedCurvePath {
+            width: plot.width;
+            height: plot.height;
+            pts: root.cpu-points;
+            plot-w: plot.width;
+            plot-h: plot.height;
+            y-pad-top: root.y-pad-top;
+            data-h: root.data-h;
+            stroke-col: #7AC2DED8;
+            stroke-w: 1.5px;
+        }
+
+        // Active drag alignment guide hairlines
+        if root.is-interactive && root.dragging-idx >= 0: Rectangle {
+            x: plot.width * (root.drag-temp / 100.0);
+            y: 0px;
+            width: 1px;
+            height: plot.height;
+            background: #A4AAB635;
+        }
+        if root.is-interactive && root.dragging-idx >= 0: Rectangle {
+            x: 0px;
+            y: root.y-for-frac(1.0 - root.drag-speed / 100.0);
+            width: plot.width;
+            height: 1px;
+            background: #A4AAB635;
+        }
+    }
+
+    // Unclipped anchor nodes, live dots, and hover/drag coordinate pill
+    overlay := Rectangle {
+        x: root.pad-left;
+        y: root.pad-top;
+        width: root.plot-w;
+        height: root.plot-h;
+        background: transparent;
+
+        // Ghost GPU dots (concentric outer ring when overlapping active CPU anchor)
+        if root.target == 0: Rectangle {
+            width: overlay.width;
+            height: overlay.height;
+            background: transparent;
+            for pt in root.gpu-points: Rectangle {
+                property <bool> overlaps: root.pt-overlaps(root.cpu-points, root.gpu-points, pt.index)
+                    && root.dragging-idx != pt.index;
+                property <length> sz: overlaps ? 16px : 5px;
+                x: root.px-x(false, root.gpu-points, pt.index) * 1px - sz / 2;
+                y: root.px-y(false, root.gpu-points, pt.index) * 1px - sz / 2;
+                width: sz;
+                height: sz;
+                border-radius: sz / 2;
+                background: overlaps ? transparent : root.obsidian-bg;
+                border-width: overlaps ? 1.5px : 1px;
+                border-color: overlaps ? root.obsidian-gpu.with-alpha(0.85) : #E29E4BCC;
+            }
+        }
+
+        // Ghost CPU dots (concentric outer ring when overlapping active GPU anchor)
+        if root.target == 1: Rectangle {
+            width: overlay.width;
+            height: overlay.height;
+            background: transparent;
+            for pt in root.cpu-points: Rectangle {
+                property <bool> overlaps: root.pt-overlaps(root.cpu-points, root.gpu-points, pt.index)
+                    && root.dragging-idx != pt.index;
+                property <length> sz: overlaps ? 16px : 5px;
+                x: root.px-x(false, root.cpu-points, pt.index) * 1px - sz / 2;
+                y: root.px-y(false, root.cpu-points, pt.index) * 1px - sz / 2;
+                width: sz;
+                height: sz;
+                border-radius: sz / 2;
+                background: overlaps ? transparent : root.obsidian-bg;
+                border-width: overlaps ? 1.5px : 1px;
+                border-color: overlaps ? root.obsidian-cpu.with-alpha(0.85) : #7AC2DECC;
+            }
+        }
+
+        // Compare-mode passive node dots (concentric GPU outer ring + CPU inner dot on overlap)
+        if root.is-compare: Rectangle {
+            width: overlay.width;
+            height: overlay.height;
+            background: transparent;
+
+            for pt in root.gpu-points: Rectangle {
+                property <bool> overlaps: root.pt-overlaps(root.cpu-points, root.gpu-points, pt.index);
+                property <length> sz: overlaps ? 12px : 8px;
+                x: root.px-x(false, root.gpu-points, pt.index) * 1px - sz / 2;
+                y: root.px-y(false, root.gpu-points, pt.index) * 1px - sz / 2;
+                width: sz;
+                height: sz;
+                border-radius: sz / 2;
+                background: root.obsidian-bg;
+                border-width: overlaps ? 1.5px : 2px;
+                border-color: overlaps
+                    ? root.obsidian-gpu
+                    : (pt.is-hw-pt7 ? root.obsidian-crimson : root.obsidian-gpu);
+            }
+
+            for pt in root.cpu-points: Rectangle {
+                property <bool> overlaps: root.pt-overlaps(root.cpu-points, root.gpu-points, pt.index);
+                property <length> sz: overlaps ? 6px : 8px;
+                x: root.px-x(false, root.cpu-points, pt.index) * 1px - sz / 2;
+                y: root.px-y(false, root.cpu-points, pt.index) * 1px - sz / 2;
+                width: sz;
+                height: sz;
+                border-radius: sz / 2;
+                background: overlaps ? root.obsidian-cpu : root.obsidian-bg;
+                border-width: overlaps ? 0px : 2px;
+                border-color: pt.is-hw-pt7 ? root.obsidian-crimson : root.obsidian-cpu;
+            }
+        }
+
+        // Active curve crisp circular anchor nodes (10px resting, 12px selected/hovered/dragged)
+        if root.is-interactive: Rectangle {
+            width: overlay.width;
+            height: overlay.height;
+            background: transparent;
+
+            for pt in root.active-points: node := Rectangle {
+                property <bool> is-drag: root.dragging-idx == pt.index;
+                property <bool> is-hov: root.hovered-idx == pt.index;
+                property <bool> is-sel: root.selected-idx == pt.index;
+                property <bool> is-active-node: is-drag || is-hov || is-sel;
+                property <length> dot-sz: is-active-node ? 12px : 10px;
+                property <color> node-accent: pt.is-hw-pt7 ? root.obsidian-crimson : root.active-color;
+
+                x: root.px-x(true, root.active-points, pt.index) * 1px - 10px;
+                y: root.px-y(true, root.active-points, pt.index) * 1px - 10px;
+                width: 20px;
+                height: 20px;
+                background: transparent;
+
+                // Subtle outer halo ring strictly while actively dragged
+                if node.is-drag: Rectangle {
+                    x: (node.width - 18px) / 2;
+                    y: (node.height - 18px) / 2;
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    background: transparent;
+                    border-width: 1px;
+                    border-color: #F2F3F680;
+                }
+
+                // Anchor circle (PT7 uses #E8746A crimson ring)
+                Rectangle {
+                    x: (node.width - self.width) / 2;
+                    y: (node.height - self.height) / 2;
+                    width: node.dot-sz;
+                    height: node.dot-sz;
+                    border-radius: self.width / 2;
+                    background: node.is-drag ? node.node-accent : root.obsidian-bg;
+                    border-width: 2px;
+                    border-color: node.is-active-node && !pt.is-hw-pt7 && node.is-drag
+                        ? root.obsidian-text
+                        : node.node-accent;
+
+                    animate width { duration: 100ms; easing: ease-out; }
+                    animate height { duration: 100ms; easing: ease-out; }
+
+                    if node.is-sel && !node.is-drag: Rectangle {
+                        x: (parent.width - 4px) / 2;
+                        y: (parent.height - 4px) / 2;
+                        width: 4px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: node.node-accent;
+                    }
+                }
+
+                // Floating coordinate pill shown ONLY while hovering or dragging
+                if root.show-coord-chip && pt.index == root.pill-idx: Rectangle {
+                    property <int> readout-temp: node.is-drag ? root.drag-temp : pt.temp;
+                    property <int> readout-speed: node.is-drag ? root.drag-speed : pt.speed;
+                    property <length> pill-w: chip-layout.preferred-width;
+                    property <length> desired-x: node.x + node.width / 2 - pill-w / 2;
+                    property <length> clamped-x: max(6px, min(overlay.width - pill-w - 6px, desired-x));
+
+                    x: clamped-x - node.x;
+                    y: node.y < 34px ? (node.height + 8px) : -28px;
+                    width: pill-w;
+                    height: 22px;
+                    border-radius: 6px;
+                    background: #1A1C22;
+                    border-width: 1px;
+                    border-color: #2B2F39;
+
+                    chip-layout := HorizontalLayout {
+                        padding-left: 9px;
+                        padding-right: 9px;
+                        alignment: center;
+
+                        Text {
+                            text: "P" + (pt.index + 1) + " · " + readout-temp + "°C · %" + readout-speed;
+                            color: root.obsidian-text;
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Subtle vertical dashed connector from live operating dot to interpolated curve target
+        if root.show-cpu-active && root.cpu-temp > 0 && root.cpu-points.length >= 7: LiveConnector {
+            width: overlay.width;
+            height: overlay.height;
+            live-x: overlay.width * root.live-cpu-x-frac;
+            live-y: root.y-for-frac(root.live-cpu-y-frac);
+            target-y: root.y-for-frac(1.0 - root.cpu-target-duty / 100.0);
+            accent: root.cooler-boost ? root.obsidian-crimson : root.obsidian-cpu;
+            emphasized: root.target == 0 || root.is-compare;
+        }
+        if root.show-gpu-active && root.gpu-temp > 0 && root.gpu-points.length >= 7: LiveConnector {
+            width: overlay.width;
+            height: overlay.height;
+            live-x: overlay.width * root.live-gpu-x-frac;
+            live-y: root.y-for-frac(root.live-gpu-y-frac);
+            target-y: root.y-for-frac(1.0 - root.gpu-target-duty / 100.0);
+            accent: root.cooler-boost ? root.obsidian-crimson : root.obsidian-gpu;
+            emphasized: root.target == 1 || root.is-compare;
+        }
+
+        // Crisp 7px live operating dot — CPU
+        if root.show-cpu-active && root.cpu-temp > 0: Rectangle {
+            x: overlay.width * root.live-cpu-x-frac - 3.5px;
+            y: root.y-for-frac(root.live-cpu-y-frac) - 3.5px;
+            width: 7px;
+            height: 7px;
+            border-radius: 3.5px;
+            background: root.obsidian-cpu;
+            border-width: 1px;
+            border-color: root.obsidian-text;
+            animate x { duration: 220ms; easing: ease-out; }
+            animate y { duration: 220ms; easing: ease-out; }
+        }
+
+        // Crisp 7px live operating dot — GPU
+        if root.show-gpu-active && root.gpu-temp > 0: Rectangle {
+            x: overlay.width * root.live-gpu-x-frac - 3.5px;
+            y: root.y-for-frac(root.live-gpu-y-frac) - 3.5px;
+            width: 7px;
+            height: 7px;
+            border-radius: 3.5px;
+            background: root.obsidian-gpu;
+            border-width: 1px;
+            border-color: root.obsidian-text;
+            animate x { duration: 220ms; easing: ease-out; }
+            animate y { duration: 220ms; easing: ease-out; }
+        }
+
+        // Top-aligned live °C mono pill — CPU (#14161AD8 backing so lines never cross digits)
+        if root.cpu-temp > 0: Rectangle {
+            x: max(4px, min(overlay.width - 46px, overlay.width * root.live-cpu-x-frac - 21px));
+            y: 6px;
+            width: 42px;
+            height: 18px;
+            border-radius: 4px;
+            background: #14161AD8;
+            animate x { duration: 220ms; easing: ease-out; }
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.cpu-temp + "°C";
+                color: root.obsidian-cpu;
+                font-family: Theme.font-mono;
+                font-size: 10.5px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // Top-aligned live °C mono pill — GPU (staggered when close to CPU)
+        if root.gpu-temp > 0: Rectangle {
+            x: max(4px, min(overlay.width - 46px, overlay.width * root.live-gpu-x-frac - 21px));
+            y: root.chips-close ? 26px : 6px;
+            width: 42px;
+            height: 18px;
+            border-radius: 4px;
+            background: #14161AD8;
+            animate x { duration: 220ms; easing: ease-out; }
+            animate y { duration: 180ms; easing: ease-out; }
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.gpu-temp + "°C";
+                color: root.obsidian-gpu;
+                font-family: Theme.font-mono;
+                font-size: 10.5px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // Stationary 28x28 hit-targets aligned with plot coordinates for jitter-free dragging
+    if root.is-interactive: Rectangle {
+        x: root.pad-left - 14px;
+        y: root.pad-top - 14px;
+        width: root.plot-w + 28px;
+        height: root.plot-h + 28px;
+        background: transparent;
+
+        for pt in root.active-points: TouchArea {
+            x: root.px-x(false, root.active-points, pt.index) * 1px;
+            y: root.px-y(false, root.active-points, pt.index) * 1px;
+            width: 28px;
+            height: 28px;
+            mouse-cursor: pointer;
+
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left) {
+                    if (event.kind == PointerEventKind.down) {
+                        root.selected-idx = pt.index;
+                        root.dragging-idx = pt.index;
+                        root.drag-temp = pt.temp;
+                        root.drag-speed = pt.speed;
+                    } else if (event.kind == PointerEventKind.up) {
+                        if (root.dragging-idx == pt.index
+                            && (root.drag-temp != pt.temp || root.drag-speed != pt.speed)) {
+                            root.point-changed(
+                                root.target,
+                                pt.index,
+                                root.drag-temp,
+                                root.drag-speed
+                            );
+                        }
+                        root.dragging-idx = -1;
+                    } else if (event.kind == PointerEventKind.cancel) {
+                        root.dragging-idx = -1;
+                    }
+                }
+            }
+
+            moved => {
+                if (root.dragging-idx == pt.index) {
+                    root.drag-speed = root.clamp-speed(self.y + self.mouse-y - 14px);
+                    root.drag-temp = root.unlock-temps
+                        ? root.clamp-temp(self.x + self.mouse-x - 14px)
+                        : pt.temp;
+                }
+            }
+
+            changed has-hover => {
+                if (self.has-hover) {
+                    root.hovered-idx = pt.index;
+                } else if (root.hovered-idx == pt.index) {
+                    root.hovered-idx = -1;
+                }
+            }
+        }
+    }
+}
